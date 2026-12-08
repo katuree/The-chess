@@ -576,7 +576,11 @@
         const [sr,sc]=game.selected;
         if(game.targets.some(([tr,tc])=>tr===r&&tc===c)){
           if(networkRole==='guest'){
-            sendMoveRequest(sr,sc,r,c,null);
+            // Apply move locally AND send to host as confirmation
+            const result=game.move(sr,sc,r,c);
+            if(result==='promotion'){ showPromotion(); game.selected=null; game.targets=[]; render(); return; }
+            if(result) sendMoveRequest(sr,sc,r,c,null);
+            else { document.getElementById('room-status').textContent='Move rejected by host.'; }
             game.selected=null; game.targets=[]; render(); return;
           }
           const result=game.move(sr,sc,r,c);
@@ -661,6 +665,11 @@
     }
     function applyRemoteState(state){
       if(!state) return;
+      // Save previous state for comparison (guest may need to revert)
+      const prevBoard = game.board.map(r => r.map(c => c ? {...c} : null));
+      const prevTurn = game.turn;
+      const prevMc = game.moveCount;
+      
       game.board=state.board;
       game.turn=state.turn;
       game.moveCount=state.moveCount;
@@ -676,6 +685,15 @@
       game.lastPawnMove=state.lastPawnMove||null;
       game.selected=null; game.targets=[]; aiThinking=false;
       render();
+      
+      // If this is a guest and the state didn't change (move was rejected),
+      // revert to previous state
+      if(networkRole==='guest' && state.moveCount === prevMc){
+        game.board=prevBoard;
+        game.turn=prevTurn;
+        render();
+        document.getElementById('room-status').textContent='Move rejected by host. Not your turn or invalid.';
+      }
     }
     function updateRoomUi(){
       const status=document.getElementById('room-status');
@@ -740,6 +758,8 @@
     }
     function stopHttpSync(){
       if(pollTimer){ clearInterval(pollTimer); pollTimer = null; }
+      if(setupGuestStorageSync._pollInterval){ clearInterval(setupGuestStorageSync._pollInterval); setupGuestStorageSync._pollInterval = null; }
+      window.removeEventListener('storage', setupGuestStorageSync._storageHandler);
     }
     function setupGuestStorageSync(){
       const key = 'chess-room-'+roomId;
@@ -755,8 +775,10 @@
           } catch(e) {}
         }
       };
-      // Listen for storage events from other tabs
-      window.addEventListener('storage', (e)=>{
+      // Listen for storage events from other tabs (same browser)
+      // Remove old listener to prevent duplicates
+      window.removeEventListener('storage', setupGuestStorageSync._storageHandler);
+      const storageHandler = (e)=>{
         if(e.key === key){
           try {
             const state = JSON.parse(e.newValue);
@@ -765,9 +787,12 @@
             }
           } catch(e) {}
         }
-      });
+      };
+      setupGuestStorageSync._storageHandler = storageHandler;
+      window.addEventListener('storage', storageHandler);
       // Also poll as fallback (for same-browser testing)
-      setInterval(checkState, 500);
+      const pollInterval = setInterval(checkState, 500);
+      setupGuestStorageSync._pollInterval = pollInterval;
       // Initial check
       checkState();
     }
