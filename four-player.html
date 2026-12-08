@@ -434,7 +434,7 @@
     const PIECE_VALUES = {pawn:100,knight:320,bishop:330,rook:500,queen:900,king:12000};
 
     window._game = game;
-    window.FourHandedChess = { game, Game, render, chooseAiMove, performAiTurn, setSinglePlayerMode, playSound, serializeGame, applyRemoteState, broadcastState };
+    window.FourHandedChess = { game, Game, render, playSound, serializeGame, applyRemoteState, broadcastState };
 
     function zoneClass(r,c){ return isPlayable(r,c)?`core ${(r+c)%2?'light':'dark'}`:'inactive'; }
     function unlockAudio(){
