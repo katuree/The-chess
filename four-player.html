@@ -786,18 +786,18 @@
         // Guest shows their assigned color or picks one
         const colorSel = document.getElementById('fp-color-selection');
         const colorBtns = document.getElementById('fp-color-buttons');
-        const unassignedColors = PLAYERS.filter(c => !roomColorAssignments[c]);
+        const availableColors = PLAYERS.filter(c => !roomColorAssignments[c]);
         
         if(assignedColor){
           // Color already assigned
           statusEl.textContent = `Your color: ${cap(assignedColor)}`;
           colorSel.innerHTML = `<h4 style="margin:8px 0;color:${COLORS[assignedColor]}">Your color is: ${cap(assignedColor)}</h4>`;
           colorSel.classList.remove('hidden');
-        } else if(unassignedColors.length > 0){
-          // Guest can pick a color
+        } else if(availableColors.length > 0){
+          // Guest can pick a color from available ones
           statusEl.textContent = 'Select your color';
           colorBtns.innerHTML = '';
-          unassignedColors.forEach(color => {
+          availableColors.forEach(color => {
             const btn = document.createElement('button');
             btn.textContent = cap(color);
             btn.style.cssText = `padding:8px 16px;border-radius:8px;border:2px solid ${COLORS[color]};background:${COLORS[color]}22;color:${COLORS[color]};cursor:pointer;font-weight:bold;`;
@@ -806,6 +806,7 @@
           });
           colorSel.classList.remove('hidden');
         } else {
+          // All colors taken — wait for host assignment
           statusEl.textContent = 'Waiting for color assignment...';
           colorSel.classList.add('hidden');
         }
