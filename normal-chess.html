@@ -338,7 +338,22 @@
     render();
     const normalParams=new URLSearchParams(location.search);
     const onlineMode=normalParams.get('online');
+    const playerColor=decodeURIComponent(normalParams.get('color')||'');
     if(onlineMode){ startNormalGame('multi'); if(onlineMode==='host') hostNormalRoom(normalParams.get('room')); else if(onlineMode==='guest') joinNormalRoom(normalParams.get('room')); else if(onlineMode==='quick') quickNormalMatch(); }
+    // Apply color override from room
+    if(playerColor){
+      const colorMap = {'white':'white','black':'black'};
+      const mapped = colorMap[playerColor] || playerColor;
+      if(mapped==='white'){
+        // Swap: guest gets white, host gets black
+        game.board=game.board.map((row,r)=>row.map((cell,c)=>{
+          if(cell && cell.player==='white') return {...cell,player:'black'};
+          if(cell && cell.player==='black') return {...cell,player:'white'};
+          return cell;
+        }));
+        game.turn=1; // Black (formerly White) goes first
+      }
+    }
     console.log('[Normal Chess] boot ok',{squares:document.querySelectorAll('.square').length,pieces:Array.from(document.querySelectorAll('.chess-piece')).length});
   })();
   <div id="normal-promotion-modal" class="modal hidden"><div class="modal-content"><h2>Promote Pawn</h2><p>Choose a piece:</p><div id="normal-promotion-choices" class="promotion-choices"></div></div></div>

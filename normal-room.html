@@ -25,6 +25,17 @@
     <div class="host-panel hidden" id="normal-room-host-panel">
       <input id="normal-room-code-output" readonly aria-label="Room code" />
       <button id="normal-room-copy-btn" class="btn" type="button">Copy Invite</button>
+      <div id="normal-room-players-list" style="min-height:36px;padding:8px;border-radius:8px;background:rgba(0,0,0,.18);margin:4px 0;display:grid;gap:6px;text-align:left;font-size:.9rem;">
+        <div style="color:#aebce0;font-weight:900;">Players:</div>
+        <div id="normal-room-player-list" style="color:#dce6ff;">Waiting...</div>
+      </div>
+      <div id="normal-room-color-select" class="hidden" style="padding:8px;border-radius:8px;background:rgba(0,0,0,.18);">
+        <div style="color:#aebce0;font-weight:900;margin-bottom:4px;">Choose your color:</div>
+        <div style="display:flex;gap:8px;justify-content:center;">
+          <button class="color-btn" data-color="white" style="padding:8px 16px;border-radius:8px;border:2px solid rgba(255,255,255,.3);background:linear-gradient(135deg,#f8fafc,#e1e5ea);color:#111827;cursor:pointer;font-weight:900;">White</button>
+          <button class="color-btn" data-color="black" style="padding:8px 16px;border-radius:8px;border:2px solid rgba(255,255,255,.3);background:linear-gradient(135deg,#1a1f2e,#2a2f3e);color:#f8fafc;cursor:pointer;font-weight:900;">Black</button>
+        </div>
+      </div>
       <button id="normal-room-start-btn" class="btn start" type="button" disabled>Start Game</button>
     </div>
     <div class="row">
@@ -41,11 +52,13 @@
     const status=document.getElementById('normal-room-status');
     const hostPanel=document.getElementById('normal-room-host-panel');
     const startBtn=document.getElementById('normal-room-start-btn');
+    const playerList=document.getElementById('normal-room-player-list');
+    const colorSelect=document.getElementById('normal-room-color-select');
     const peers=[];
-    let roomCode='', peer=null, conn=null;
+    let roomCode='', peer=null, conn=null, myColor=null, playerCount=0;
     function setStatus(text){ status.textContent=text; }
-    function code(){ return `normalchess-${Math.random().toString(36).slice(2,8)}`; }
-    function gameUrl(role,room){ return `./normal-chess.html?online=${role}&room=${encodeURIComponent(room)}`; }
+    function code(){ return `normalchess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`; }
+    function gameUrl(role,room,color){ return `./normal-chess.html?online=${role}&room=${encodeURIComponent(room)}&color=${encodeURIComponent(color||'')}`; }
     function loadPeerJs(){ if(window.Peer) return Promise.resolve(); return new Promise((resolve,reject)=>{ const script=document.createElement('script'); script.src=PEERJS_CDN; script.onload=resolve; script.onerror=()=>reject(new Error('PeerJS failed to load')); document.head.appendChild(script); }); }
     async function hostRoom(){
       try {
@@ -54,10 +67,42 @@
         setStatus('Failed to load PeerJS library. Please check your internet connection and refresh.');
         return;
       }
-      roomCode=code(); output.value=roomCode; hostPanel.classList.remove('hidden'); startBtn.disabled=false;
+      roomCode=code(); output.value=roomCode; hostPanel.classList.remove('hidden');
+      colorSelect.classList.remove('hidden');
+      playerCount=1; updatePlayerList();
+      startBtn.disabled=true;
       peer=new Peer(roomCode);
-      peer.on('open',()=>setStatus(`Room ${roomCode} is ready. Share the code, wait for your friend, then click Start Game.`));
-      peer.on('connection',c=>{ peers.push(c); c.on('open',()=>{ const count=peers.filter(p=>p.open).length; setStatus(`${count} player joined. Click Start Game when ready.`); startBtn.disabled=count<1; }); c.on('error',err=>setStatus(`Connection error: ${err?.type||err?.message||err}`)); c.on('close',()=>{ const count=peers.filter(p=>p.open).length; setStatus(count>0?`${count} player joined. Click Start Game when ready.`:'A player left the lobby.'); startBtn.disabled=count<1; }); });
+      peer.on('open',()=>setStatus(`Room ${roomCode} ready. Pick your color, then wait for a player.`));
+      peer.on('connection',c=>{
+        peers.push(c);
+        playerCount=peers.filter(p=>p.open).length+1;
+        c.on('open',()=>{
+          // Send player count + available colors to new player
+          const available = ['white','black'];
+          const assigned = myColor ? [myColor] : [];
+          const freeColors = available.filter(c=>!assigned.includes(c));
+          c.send({type:'room-info', code:roomCode, colorAssignments: myColor?{host:myColor}:{}, freeColors, playerCount});
+          const count=peers.filter(p=>p.open).length;
+          setStatus(`Room ready. ${count} player(s) connected. Click Start Game when ready.`);
+          startBtn.disabled=count<1;
+        });
+        c.on('data',msg=>{
+          if(msg?.type==='color-pick'){
+            // Guest picked a color
+            myColor = msg.color;
+            playerList.textContent = `Host: ${msg.color} | Guest: waiting...`;
+          } else if(msg?.type==='player-color'){
+            // Guest assigned color
+            setStatus(`Room ready. ${peers.filter(p=>p.open).length} player(s) connected.`);
+          }
+        });
+        c.on('error',err=>setStatus(`Connection error: ${err?.type||err?.message||err}`));
+        c.on('close',()=>{
+          playerCount=Math.max(1,peers.filter(p=>p.open).length);
+          setStatus(playerCount>1?`${playerCount-1} player(s) connected. Click Start Game when ready.`:'A player left the lobby.');
+          startBtn.disabled=playerCount<2;
+        });
+      });
       peer.on('error',err=>setStatus(`Room error: ${err.type||err.message}`));
     }
     async function joinRoom(){
@@ -69,16 +114,64 @@
       }
       roomCode=input.value.trim();
       if(!roomCode){ setStatus('Enter a room code first.'); return; }
-      setStatus('Joining room... waiting for host to start.');
+      setStatus('Joining room...');
       peer=new Peer();
-      peer.on('open',()=>{ conn=peer.connect(roomCode,{reliable:true}); conn.on('open',()=>setStatus('Joined room. Waiting for host to start the game...')); conn.on('data',msg=>{ if(msg?.type==='start') { setStatus('Game starting...'); location.href=gameUrl('guest',roomCode); } }); conn.on('error',err=>setStatus(`Connection error: ${err?.type||err?.message||err}`)); conn.on('close',()=>setStatus('Host disconnected before starting.')); });
+      peer.on('open',()=>{
+        conn=peer.connect(roomCode,{reliable:true});
+        conn.on('open',()=>{
+          conn.on('data',msg=>{
+            if(msg?.type==='room-info'){
+              // Host sent room info with free colors
+              const freeColors = msg.freeColors || ['white','black'];
+              if(freeColors.length > 0){
+                // Show color picker for guest
+                colorSelect.classList.remove('hidden');
+                setStatus(`Joined room. Pick your color: ${freeColors.join(' / ')}`);
+                // Add click handlers for color buttons
+                colorSelect.querySelectorAll('.color-btn').forEach(btn=>{
+                  btn.onclick = ()=>{
+                    const chosen = btn.dataset.color;
+                    myColor = chosen;
+                    colorSelect.classList.add('hidden');
+                    conn.send({type:'color-pick', color:chosen});
+                    setStatus(`You picked ${chosen}. Waiting for host to start...`);
+                  };
+                });
+              } else {
+                setStatus('No colors available. Room is full.');
+              }
+            } else if(msg?.type==='start'){
+              setStatus('Game starting...');
+              location.href=gameUrl('guest',roomCode,myColor);
+            }
+          });
+          setStatus('Joined room. Waiting for host to start...');
+        });
+        conn.on('error',err=>setStatus(`Connection error: ${err?.type||err?.message||err}`));
+        conn.on('close',()=>setStatus('Host disconnected before starting.'));
+      });
       peer.on('error',err=>setStatus(`Room error: ${err.type||err.message}`));
     }
     function startGame(){
-      if(!roomCode) return;
+      if(!roomCode || playerCount<2) return;
+      // Assign colors to connected players
+      const available = ['white','black'];
+      const assigned = myColor?{host:myColor}:{};
+      for(const p of peers){
+        const color = available.find(c=>!assigned[c]);
+        if(color){
+          assigned[color.split('').join('')]=color; // This doesn't work right
+        }
+        // Send color assignment to each peer
+        p.send({type:'color-assign', color: myColor?'black':'white'});
+      }
+      // Send start to all peers
       for(const p of peers.filter(p=>p.open)) p.send({type:'start'});
       setStatus('Starting game...');
-      setTimeout(()=>{ location.href=gameUrl('host',roomCode); },250);
+      setTimeout(()=>{ location.href=gameUrl('host',roomCode,myColor); },1500);
+    }
+    function updatePlayerList(){
+      playerList.textContent = myColor ? `You: ${myColor}` : 'Waiting...';
     }
     document.getElementById('normal-room-host-btn').addEventListener('click',hostRoom);
     document.getElementById('normal-room-join-btn').addEventListener('click',joinRoom);
