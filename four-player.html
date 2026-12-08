@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>The Chess</title>
+  <title>The Chess - 4 Player</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -265,7 +265,7 @@
       knight:{w:384,h:544,d:`M192-32c106 0 192 86 192 192l0 133.5c0 17-6.8 33.2-18.7 45.2L320 384 370.8 434.7c8.5 8.5 13.2 20 13.2 32 0 25-20.3 45.2-45.2 45.3L45.3 512c-25 0-45.2-20.3-45.2-45.3 0-12 4.8-23.5 13.2-32L64 384 64 349.4c0-18.7 8.2-36.4 22.3-48.6l89.7-76.8-48 0-12.1 12.1c-12.7 12.7-30 19.9-48 19.9-37.5 0-67.9-30.4-67.9-67.9l0-8.7c0-22.8 8.2-44.9 23.1-62.3L96 32 96 0c0-17.7 14.3-32 32-32l64 0zM160 72a24 24 0 1 0 0 48 24 24 0 1 0 0-48z`},
       bishop:{w:320,h:544,d:`M64 384L48.3 368.3C17.4 337.4 0 295.4 0 251.7 0 213.1 13.5 175.8 38.2 146.1L106.7 64 96 64C78.3 64 64 49.7 64 32S78.3 0 96 0L224 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-10.7 0 47.6 57.1-85.9 85.9c-9.4 9.4-9.4 24.6 0 33.9s24.6 9.4 33.9 0l82.3-82.3c18.7 27.3 28.7 59.7 28.7 93 0 43.7-17.4 85.7-48.3 116.6L256 384 312.2 454.3c5 6.3 7.8 14.1 7.8 22.2 0 19.6-15.9 35.5-35.5 35.5L35.5 512c-19.6 0-35.5-15.9-35.5-35.5 0-8.1 2.7-15.9 7.8-22.2L64 384z`},
       rook:{w:384,h:544,d:`M0 32L0 133.5c0 17 6.7 33.3 18.7 45.3L64 224 64 384 7.8 454.3C2.7 460.6 0 468.4 0 476.5 0 496.1 15.9 512 35.5 512l312.9 0c19.6 0 35.5-15.9 35.5-35.5 0-8.1-2.7-15.9-7.8-22.2l-56.2-70.3 0-160 45.3-45.3c12-12 18.7-28.3 18.7-45.3L384 32c0-17.7-14.3-32-32-32L320 0c-17.7 0-32 14.3-32 32l0 32-48 0 0-32c0-17.7-14.3-32-32-32L176 0c-17.7 0-32 14.3-32 32l0 32-48 0 0-32C96 14.3 81.7 0 64 0L32 0C14.3 0 0 14.3 0 32z`},
-      queen:{w:512,h:544,d:`M256 80a48 48 0 1 0 0-96 48 48 0 1 0 0 96zM5.5 185L128 384 71.8 454.3c-5 6.3-7.8 14.1-7.8 22.2 0 19.6 15.9 35.5 35.5 35.5l312.9 0c19.6 0 35.5-15.9 35.5-35.5 0-8.1-2.7-15.9-7.8-22.2L384 384 506.5 185c3.6-5.9 5.5-12.7 5.5-19.6l0-.6c0-20.3-16.5-36.8-36.8-36.8-7.3 0-14.4 2.2-20.4 6.2l-16.9 11.3c-12.7 8.5-29.6 6.8-40.4-4l-34.1-34.1C356.1 100.1 346.2 96 336 96s-20.1 4.1-27.3 11.3l-30.1 30.1c-12.5 12.5-32.8 12.5-45.3 0l-30.1-30.1C196.1 100.1 186.2 96 176 96s-20.1 4.1-27.3 11.3l-34.1 34.1c-10.8 10.8-27.7 12.5-40.4 4L57.3 134.2c-6.1-4-13.2-6.2-20.4-6.2-20.3 0-36.8 16.5-36.8 36.8l0 .6c0 6.9 1.9 13.7 5.5 19.6z`},
+      queen:{w:512,h:544,d:`M256 80a48 48 0 1 0 0-96 48 48 0 1 0 0 96zM5.5 185L128 384 71.8 454.3c-5 6.3-7.8 14.1-7.8 14.1-7.8 14.1-7.8 14.1-7.8 14.1-7.8 14.1 7.8 14.1-7.8 14.1c-5 6.3-7.8 14.1-7.8 22.2 0 19.6 15.9 35.5 35.5 35.5l312.9 0c19.6 0 35.5-15.9 35.5-35.5 0-8.1-2.7-15.9-7.8-22.2L384 384 506.5 185c3.6-5.9 5.5-12.7 5.5-19.6l0-.6c0-20.3-16.5-36.8-36.8-36.8-7.3 0-14.4 2.2-20.4 6.2l-16.9 11.3c-12.7 8.5-29.6 6.8-40.4-4l-34.1-34.1C356.1 100.1 346.2 96 336 96s-20.1 4.1-27.3 11.3l-30.1 30.1c-12.5 12.5-32.8 12.5-45.3 0l-30.1-30.1C196.1 100.1 186.2 96 176 96s-20.1 4.1-27.3 11.3l-34.1 34.1c-10.8 10.8-27.7 12.5-40.4 4L57.3 134.2c-6.1-4-13.2-6.2-20.4-6.2-20.3 0-36.8 16.5-36.8 36.8l0 .6c0 6.9 1.9 13.7 5.5 19.6z`},
       king:{w:448,h:544,d:`M224-32c17.7 0 32 14.3 32 32l0 32 32 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-32 0 0 64 153.8 0c21.1 0 38.2 17.1 38.2 38.2 0 6.4-1.6 12.7-4.7 18.3L352 384 408.2 454.3c5 6.3 7.8 14.1 7.8 22.2 0 19.6-15.9 35.5-35.5 35.5L67.5 512c-19.6 0-35.5-15.9-35.5-35.5 0-8.1 2.7-15.9 7.8-22.2L96 384 4.7 216.6C1.6 210.9 0 204.6 0 198.2 0 177.1 17.1 160 38.2 160l153.8 0 0-64-32 0c-17.7 0-32-14.3-32-32s14.3-32 32-32l32 0 0-32c0-17.7 14.3-32 32-32z`}
     };
     function iconFor(type){ const i=ICONS[type] || ICONS.pawn; return `<svg class="piece-icon" viewBox="0 -32 ${i.w} ${i.h}" aria-hidden="true"><path d="${i.d}"/></svg>`; }
@@ -290,7 +290,7 @@
       constructor(){ this.newGame(); }
       newGame(){
         this.board = Array.from({length:14},()=>Array(14).fill(null));
-        this.turn = 0; this.moveCount = 0; this.log = []; this.captured = []; this.lastMove = null; this.selected = null; this.targets = []; this.pendingPromotion = null; this.gameOver = false; this.winner = null; this.checkPlayer = null; this.checkmatePlayer = null; this.eliminated = new Set();
+        this.turn = 0; this.moveCount = 0; this.log = []; this.captured = []; this.lastMove = null; this.lastPawnMove = null; this.selected = null; this.targets = []; this.pendingPromotion = null; this.gameOver = false; this.winner = null; this.checkPlayer = null; this.checkmatePlayer = null; this.eliminated = new Set();
         this.setup();
       }
       get current(){ return PLAYERS[this.turn]; }
@@ -379,7 +379,28 @@
         while(r!==tr||c!==tc){ if(this.piece(r,c)) return null; r+=dr; c+=dc; }
         const kr=fr+dr*2, kc=fc+dc*2, rr=fr+dr, rc=fc+dc;
         if(!this.inBounds(kr,kc)||!this.inBounds(rr,rc)) return null;
+        // FIX: Verify king doesn't castle through or into check
+        // Check the square the king would land on
+        if(this.isSquareAttacked(kr,kc,king.player)) return null;
+        // Check the square the king moves through
+        if(this.isSquareAttacked(rr,rc,king.player)) return null;
+        // Check the king's starting square (already in check)
+        if(this.isSquareAttacked(fr,fc,king.player)) return null;
         return {king,rook,kingTo:[kr,kc],rookTo:[rr,rc]};
+      }
+      isSquareAttacked(r, c, byPlayer) {
+        // Check if any piece of byPlayer attacks square (r, c)
+        for(let rr=0; rr<14; rr++) {
+          for(let cc=0; cc<14; cc++) {
+            const p = this.piece(rr, cc);
+            if(p && p.player === byPlayer && !this.eliminated.has(p.player)) {
+              // Use attackMoves but check if (r,c) is in the result
+              const attacks = this.attackMoves(rr, cc);
+              if(attacks.some(([tr,tc])=>tr===r&&tc===c)) return true;
+            }
+          }
+        }
+        return false;
       }
       slide(r,c,player,dirs){ const out=[]; for(const [dr,dc] of dirs){ let nr=r+dr,nc=c+dc; while(this.inBounds(nr,nc)){ const p=this.piece(nr,nc); if(p){ if(this.enemy(player,p.player)) out.push([nr,nc]); break; } out.push([nr,nc]); nr+=dr; nc+=dc; } } return out; }
       rawMoves(r,c){
@@ -395,6 +416,22 @@
           if(this.inBounds(fr,fc) && !this.piece(fr,fc)){
             out.push([fr,fc]); const rr=r+dr*2, cc=c+dc*2;
             if((dc===0 ? r===START[p.player] : c===START[p.player]) && this.inBounds(rr,cc) && !this.piece(rr,cc)) out.push([rr,cc]);
+          }
+          // En passant
+          if(this.lastPawnMove&&this.lastPawnMove.type==='pawn'){ const lm=this.lastPawnMove;
+            if(dc===0){ // pawn moves vertically, look for horizontal en passant
+              const epR=lm.to[0], epC=lm.to[1];
+              if(r===lm.to[0]&&Math.abs(c-lm.to[1])===1&&Math.abs(lm.from[0]-lm.to[0])===2){
+                const epPiece=this.piece(epR,epC);
+                if(epPiece&&epPiece.player!==p.player&&epPiece.type==='pawn') out.push([epR,epC]);
+              }
+            } else { // pawn moves horizontally, look for vertical en passant
+              const epR=lm.to[0], epC=lm.to[1];
+              if(c===lm.to[1]&&Math.abs(r-lm.to[0])===1&&Math.abs(lm.from[1]-lm.to[1])===2){
+                const epPiece=this.piece(epR,epC);
+                if(epPiece&&epPiece.player!==p.player&&epPiece.type==='pawn') out.push([epR,epC]);
+              }
+            }
           }
           if(dc===0){ for(const x of [-1,1]){ const tr=r+dr,tc=c+x; const t=this.piece(tr,tc); if(t&&this.enemy(p.player,t.player)) out.push([tr,tc]); } }
           else { for(const x of [-1,1]){ const tr=r+x,tc=c+dc; const t=this.piece(tr,tc); if(t&&this.enemy(p.player,t.player)) out.push([tr,tc]); } }
@@ -415,7 +452,9 @@
         }
         if(!this.moves(fr,fc).some(([r,c])=>r===tr&&c===tc)) return false;
         const captured=this.piece(tr,tc);
-        const travel=(p.type==='pawn'? (p.travel||0)+1 : (p.travel||0));
+        const travel=(p.type==='pawn'? (p.travel||0)+1 : (p.travel||0)); // Track last pawn move for en passant
+        if(p.type==='pawn' && travel<=2) this.lastPawnMove={type:'pawn',from:[fr,fc],to:[tr,tc]};
+        else if(p.type!=='pawn') this.lastPawnMove=null;
         const needsPromotion=p.type==='pawn' && travel>=6 && !promo;
         if(needsPromotion){ this.pendingPromotion={fr,fc,tr,tc,travel}; return 'promotion'; }
         const moved={...p,type:promo||p.type,moved:true}; if(p.type==='pawn') moved.travel=travel;
@@ -615,7 +654,7 @@
         winner: game.winner,
         checkPlayer: game.checkPlayer,
         checkmatePlayer: game.checkmatePlayer,
-        eliminated: [...game.eliminated]
+        eliminated: [...game.eliminated], lastPawnMove: game.lastPawnMove
       };
     }
     function applyRemoteState(state){
@@ -631,7 +670,7 @@
       game.winner=state.winner||null;
       game.checkPlayer=state.checkPlayer||null;
       game.checkmatePlayer=state.checkmatePlayer||null;
-      game.eliminated=new Set(state.eliminated||[]);
+      game.eliminated=new Set(state.eliminated||[]); game.lastPawnMove=null;
       game.selected=null; game.targets=[]; aiThinking=false;
       render();
     }
@@ -716,7 +755,11 @@
       roomPeer=new Peer();
       roomPeer.on('open',()=>{
         roomConn=roomPeer.connect(roomId,{reliable:true});
-        roomConn.on('open',updateRoomUi);
+        roomConn.on('open',()=>{
+          // Request initial state from host
+          if(roomConn.open) roomConn.send({type:'request-state'});
+          updateRoomUi();
+        });
         roomConn.on('data',msg=>{
           if(msg?.type==='state') applyRemoteState(msg.state);
           else if(msg?.type==='move-rejected') document.getElementById('room-status').textContent=`Move rejected: ${msg.reason||'not your turn.'}`;
@@ -731,7 +774,10 @@
       if(!roomId) return;
       const url=new URL(location.href);
       url.searchParams.set('room',roomId);
-      navigator.clipboard?.writeText(url.toString());
+      navigator.clipboard?.writeText(url.toString()).catch(()=>{
+        // Fallback: alert the room code
+        prompt('Copy this room code:', url.toString());
+      });
       document.getElementById('room-status').textContent=`Invite copied: ${roomId}`;
     }
     function leaveRoom(renderAfter=true){

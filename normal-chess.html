@@ -75,7 +75,12 @@
     .section h3 { color:#ffe45c; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid rgba(255,255,255,.14); }
     .status { min-height:48px; padding:10px; border-radius:10px; background:rgba(0,0,0,.28); line-height:1.45; }
     .move-log,.captured { min-height:70px; max-height:240px; overflow-y:auto; font-family:Consolas,monospace; line-height:1.7; }
-    .btn { border:0; border-radius:10px; padding:12px 16px; color:#fff; font-weight:900; cursor:pointer; background:linear-gradient(135deg,#376eff,#1944b8); }
+    .modal { position: fixed; inset: 0; background: rgba(0,0,0,.82); display: flex; align-items: center; justify-content: center; z-index: 50; }
+    .modal-content { width: min(420px, 92vw); background: #121a31; border: 1px solid rgba(255,255,255,.18); border-radius: 18px; padding: 28px; text-align: center; }
+    .promotion-choices { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
+    .promotion-choice { width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; font-size: 2.3rem; border: 2px solid rgba(255,255,255,.2); border-radius: 12px; cursor: pointer; background: rgba(255,255,255,.07); }
+    .promotion-choice:hover { border-color: #36d9a0; background: rgba(54,217,160,.15); }
+
     #undo-btn { background:linear-gradient(135deg,#ff4b4b,#b91f2b); } #sound-btn { background:linear-gradient(135deg,#7d5cff,#4729b8); }
     .controls { display:grid; gap:10px; }
     @media(max-width:960px){ .game-main{flex-direction:column;align-items:center}.sidebar{width:min(720px,100%)}.board{min-width:min(94vw,560px);min-height:min(94vw,560px);width:min(94vw,720px);height:min(94vw,720px)} .board-container{padding:10px}.mode-grid{grid-template-columns:1fr} }
@@ -138,17 +143,16 @@
     }
     class NormalChessGame {
       constructor(){ this.newGame(); }
-      newGame(){ this.board=Array.from({length:8},()=>Array(8).fill(null)); this.turn=0; this.undoStack=[]; this.selected=null; this.targets=[]; this.log=[]; this.captured=[]; this.lastMove=null; this.gameOver=false; this.checkPlayer=null; this.setup(); }
-      setup(){ const back=['rook','knight','bishop','queen','king','bishop','knight','rook']; for(let c=0;c<8;c++){ this.board[0][c]={player:'black',type:back[c],moved:false}; this.board[1][c]={player:'black',type:'pawn',moved:false}; this.board[6][c]={player:'white',type:'pawn',moved:false}; this.board[7][c]={player:'white',type:back[c],moved:false}; } this.updateCheck(); }
+      newGame(){ this.board=Array.from({length:8},()=>Array(8).fill(null)); this.turn=0; this.undoStack=[]; this.selected=null; this.targets=[]; this.log=[]; this.captured=[]; this.lastMove=null; this.gameOver=false; this.checkPlayer=null; this.pendingPromotion=null; this.setup(); }
+      setup(){ const back=['rook','knight','bishop','queen','king','bishop','knight','rook']; for(let c=0;c<8;c++){ this.board[0][c]={player:'black',type:back[c],moved:false}; this.board[1][c]={player:'black',type:'pawn',moved:false}; this.board[6][c]={player:'white',type:'pawn',moved:false}; this.board[7][c]={player:'white',type:back[c],moved:false}; } this.lastPawnMove=null; this.updateCheck(); }
       get current(){ return PLAYERS[this.turn%2]; }
       inBounds(r,c){ return r>=0&&r<8&&c>=0&&c<8; }
       piece(r,c){ return this.inBounds(r,c)?this.board[r][c]:null; }
       set(r,c,p){ if(this.inBounds(r,c)) this.board[r][c]=p; }
       enemy(a,b){ return a&&b&&a.player!==b.player; }
       cloneBoard(){ return this.board.map(row=>row.map(p=>p?{...p}:null)); }
-      rawMoves(r,c,attack=false){ const p=this.piece(r,c); if(!p) return []; const out=[]; const add=(tr,tc)=>{ if(!this.inBounds(tr,tc)) return false; const t=this.piece(tr,tc); if(!t){ out.push([tr,tc]); return true; } if(t.player!==p.player) out.push([tr,tc]); return false; };
-        const slide=dirs=>{ for(const [dr,dc] of dirs){ let tr=r+dr,tc=c+dc; while(this.inBounds(tr,tc)){ if(!add(tr,tc)) break; tr+=dr; tc+=dc; } } };
-        if(p.type==='pawn'){ const dir=p.player==='white'?-1:1; for(const dc of [-1,1]){ const tr=r+dir,tc=c+dc; if(this.inBounds(tr,tc) && (attack || this.enemy(p,this.piece(tr,tc)))) out.push([tr,tc]); } if(!attack){ const one=r+dir; if(this.inBounds(one,c)&&!this.piece(one,c)){ out.push([one,c]); const start=p.player==='white'?6:1; const two=r+dir*2; if(r===start&&!this.piece(two,c)) out.push([two,c]); } } }
+      restoreBoard(saved){ this.board=saved; }
+      rawMoves(r,c,attack=false){ const p=this.piece(r,c); if(!p) return []; const out=[]; const add=(tr,tc)=>{ if(!this.inBounds(tr,tc)) return false; const t=this.piece(tr,tc); if(!t){ out.push([tr,tc]); return true; } if(t.player!==p.player) out.push([tr,tc]); return false; };        const slide=dirs=>{ for(const [dr,dc] of dirs){ let tr=r+dr,tc=c+dc; while(this.inBounds(tr,tc)){ if(!add(tr,tc)) break; tr+=dr; tc+=dc; } } };        if(p.type==='pawn'){ const dir=p.player==='white'?-1:1; for(const dc of [-1,1]){ const tr=r+dir,tc=c+dc; if(this.inBounds(tr,tc) && (attack || this.enemy(p,this.piece(tr,tc)))) out.push([tr,tc]); } // En passant        if(this.lastPawnMove&&this.lastPawnMove.type==='pawn'&&Math.abs(this.lastPawnMove.from[0]-this.lastPawnMove.to[0])===2){ const epR=(r+this.lastPawnMove.to[0])/2, epC=this.lastPawnMove.to[1]; if(r===this.lastPawnMove.to[0]&&Math.abs(c-epC)===1&&epR>=0&&epR<8){ if(attack) out.push([epR,epC]); else { const epPiece=this.piece(epR,epC); if(epPiece&&epPiece.player!==p.player&&epPiece.type==='pawn') out.push([epR,epC]); } } }        if(!attack){ const one=r+dir; if(this.inBounds(one,c)&&!this.piece(one,c)){ out.push([one,c]); const start=p.player==='white'?6:1; const two=r+dir*2; if(r===start&&!this.piece(two,c)) out.push([two,c]); } } }
         else if(p.type==='knight'){ for(const [dr,dc] of [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]]) add(r+dr,c+dc); }
         else if(p.type==='bishop') slide([[1,1],[1,-1],[-1,1],[-1,-1]]);
         else if(p.type==='rook') slide([[1,0],[-1,0],[0,1],[0,-1]]);
@@ -158,11 +162,51 @@
       }
       kingPos(player){ for(let r=0;r<8;r++) for(let c=0;c<8;c++){ const p=this.piece(r,c); if(p&&p.player===player&&p.type==='king') return [r,c]; } return null; }
       inCheck(player){ const kp=this.kingPos(player); if(!kp) return true; const enemy=player==='white'?'black':'white'; for(let r=0;r<8;r++) for(let c=0;c<8;c++){ const p=this.piece(r,c); if(p&&p.player===enemy && this.rawMoves(r,c,true).some(([tr,tc])=>tr===kp[0]&&tc===kp[1])) return true; } return false; }
+      isSquareAttacked(r, c, byPlayer) { for(let rr=0;rr<8;rr++) for(let cc=0;cc<8;cc++){ const p=this.piece(rr,cc); if(p&&p.player===byPlayer && this.rawMoves(rr,cc,true).some(([tr,tc])=>tr===r&&tc===c)) return true; } return false; }
       moves(r,c){ const p=this.piece(r,c); if(!p) return []; return this.rawMoves(r,c).filter(([tr,tc])=>{ const save=this.cloneBoard(); const moving=this.piece(r,c); this.set(tr,tc,moving); this.set(r,c,null); const safe=!this.inCheck(p.player); this.board=save; return safe; }); }
       legalMovesFor(player){ const arr=[]; for(let r=0;r<8;r++) for(let c=0;c<8;c++){ const p=this.piece(r,c); if(p&&p.player===player) for(const to of this.moves(r,c)) arr.push({from:[r,c],to}); } return arr; }
-      move(fr,fc,tr,tc){ if(this.gameOver) return false; const p=this.piece(fr,fc); if(!p||p.player!==this.current) return false; if(!this.moves(fr,fc).some(([r,c])=>r===tr&&c===tc)) return false; const save={board:this.cloneBoard(),turn:this.turn,log:[...this.log],captured:[...this.captured],lastMove:this.lastMove,gameOver:this.gameOver,checkPlayer:this.checkPlayer}; const cap=this.piece(tr,tc); this.undoStack=this.undoStack||[]; this.undoStack.push(save); this.set(tr,tc,{...p,moved:true,type:p.type==='pawn'&&(tr===0||tr===7)?'queen':p.type}); this.set(fr,fc,null); if(cap) this.captured.push(cap); this.lastMove={from:[fr,fc],to:[tr,tc]}; this.log.push({player:p.player,text:`${p.type} ${coord(fr,fc)}-${coord(tr,tc)}${cap?'x':''}`}); this.turn++; this.updateCheck(); playSound(cap?'capture':this.checkPlayer?'check':'move'); return true; }
+      move(fr,fc,tr,tc,promoChoice=null){ if(this.gameOver) return false; const p=this.piece(fr,fc); if(!p||p.player!==this.current) return false; if(!this.moves(fr,fc).some(([r,c])=>r===tr&&c===tc)) return false; const save={board:this.cloneBoard(),turn:this.turn,log:[...this.log],captured:[...this.captured],lastMove:this.lastMove,gameOver:this.gameOver,checkPlayer:this.checkPlayer,promoChoice:p.type==='pawn'&&(tr===0||tr===7)}; const cap=this.piece(tr,tc); this.undoStack=this.undoStack||[]; this.undoStack.push(save); let promoted=promoChoice; if(promoted===undefined){ const isPromo=p.type==='pawn'&&(tr===0||tr===7); if(isPromo) return 'promotion'; promoted='queen'; } this.set(tr,tc,{...p,moved:true,type:promoted!==undefined?promoted:(p.type==='pawn'&&(tr===0||tr===7)?'queen':p.type)}); this.set(fr,fc,null); if(cap) this.captured.push(cap); this.lastMove={from:[fr,fc],to:[tr,tc]}; this.log.push({player:p.player,text:`${p.type} ${coord(fr,fc)}-${coord(tr,tc)}${cap?'x':''}`,before:{...p},after:{...p,type:promoted||p.type},captured:cap}); // Track last pawn move for en passant
+        if(p.type==='pawn'&&Math.abs(fr-tr)===2) this.lastPawnMove={type:'pawn',from:[fr,fc],to:[tr,tc]};
+        else this.lastPawnMove=null;
+        this.turn++; this.updateCheck(); playSound(cap?'capture':this.checkPlayer?'check':'move'); return true; }
       undo(){ const s=this.undoStack?.pop(); if(!s) return; this.board=s.board; this.turn=s.turn; this.log=s.log; this.captured=s.captured; this.lastMove=s.lastMove; this.gameOver=s.gameOver; this.checkPlayer=s.checkPlayer; this.selected=null; this.targets=[]; }
       updateCheck(){ const opponent=this.current; this.checkPlayer=this.inCheck(opponent)?opponent:null; if(this.checkPlayer && this.legalMovesFor(opponent).length===0) this.gameOver=true; }
+      // Castling support
+      canCastle(kingFromR,kingFromC,rookFromR,rookFromC){
+        const king=this.piece(kingFromR,kingFromC), rook=this.piece(rookFromR,rookFromC);
+        if(!king||!rook||king.player!==this.current||king.type!=='king'||rook.type!=='rook'||rook.player!==king.player||king.moved||rook.moved) return null;
+        const sameRow=kingFromR===rookFromR, sameCol=kingFromC===rookFromC; if(!sameRow||!sameCol) return null;
+        const dr=0, dc=Math.sign(rookFromC-kingFromC);
+        let r=kingFromR, c=kingFromC+dc;
+        while(c!==rookFromC){ if(this.piece(r,c)) return null; c+=dc; }
+        const kingToC=kingFromC+dc*2, rookToC=kingFromC+dc;
+        if(!this.inBounds(kingFromR,kingToC)||!this.inBounds(kingFromR,rookToC)) return null;
+        // King cannot castle through or into check
+        if(this.isSquareAttacked(kingFromR,kingFromC,king.player)) return null;
+        if(this.isSquareAttacked(kingFromR,rookToC,king.player)) return null;
+        if(this.isSquareAttacked(kingFromR,kingToC,king.player)) return null;
+        return {king,rook,kingTo:[kingFromR,kingToC],rookTo:[kingFromR,rookToC]};
+      }
+      candidateMoves(r,c){
+        const p=this.piece(r,c); if(!p) return [];
+        const out=this.rawMoves(r,c);
+        // Check for castling if king is unmoved
+        if(p.type==='king'&&!p.moved){
+          for(let rr=0;rr<8;rr++) for(let cc=0;cc<8;cc++){
+            const q=this.piece(rr,cc);
+            if(q&&q.player===p.player&&q.type==='rook'&&this.canCastle(r,c,rr,cc)) out.push([rr,cc]);
+          }
+        }
+        return out;
+      }
+      wouldLeaveKingInCheck(fr,fc,tr,tc){
+        const p=this.piece(fr,fc); if(!p) return true;
+        const saved=this.cloneBoard();
+        const castle=this.canCastle(fr,fc,tr,tc);
+        if(castle){ this.set(fr,fc,null); this.set(tr,tc,null); this.set(castle.kingTo[0],castle.kingTo[1],{...castle.king,moved:true}); this.set(castle.rookTo[0],castle.rookTo[1],{...castle.rook,moved:true}); }
+        else { this.set(tr,tc,{...p,moved:true}); this.set(fr,fc,null); }
+        const bad=this.inCheck(p.player); this.restoreBoard(saved); return bad;
+      }
     }
     let soundEnabled=true, audioCtx=null;
     let normalMode=null;
@@ -173,6 +217,8 @@
     const NORMAL_QUICK_MATCH_ROOM='thechess-normal-quick-match';
     let normalNetworkRole='offline', normalRoomPeer=null, normalRoomConn=null, normalHostConnections=[], normalRoomId='';
     const game=new NormalChessGame(); window.NormalChess={game,NormalChessGame,render,startNormalGame,chooseNormalAiMove,serializeNormalGame,applyNormalRemoteState,hostNormalRoom,joinNormalRoom,quickNormalMatch,broadcastNormalState,sendNormalMoveRequest};
+    let normalPromotionFrom=null, normalPromotionTo=null;
+
     function coord(r,c){ return `${'abcdefgh'[c]}${8-r}`; }
     function cap(s){ return s[0].toUpperCase()+s.slice(1); }
     function unlockAudio(){ if(!soundEnabled) return null; const C=window.AudioContext||window.webkitAudioContext; if(!C) return null; if(!audioCtx) audioCtx=new C(); if(audioCtx.state==='suspended') audioCtx.resume(); return audioCtx; }
@@ -180,7 +226,7 @@
     function playSound(kind='move'){ if(!soundEnabled) return; if(kind==='capture'){tone(250,.1,'square'); setTimeout(()=>tone(170,.12,'triangle'),70);} else if(kind==='check'){tone(640,.1,'sawtooth'); setTimeout(()=>tone(780,.11,'sawtooth'),90);} else tone(380,.075,'sine'); }
     function render(){ const board=document.getElementById('normal-board'); board.innerHTML=''; for(let r=0;r<8;r++) for(let c=0;c<8;c++){ const sq=document.createElement('div'); sq.className=`square ${(r+c)%2?'dark':'light'}`; sq.dataset.label=(c===0?8-r:'')+(r===7?'abcdefgh'[c]:''); const p=game.piece(r,c); if(p){ const span=document.createElement('span'); span.className=`chess-piece piece-${p.player} piece-${p.type}`; span.innerHTML=iconFor(p.type); span.title=`${p.player} ${p.type}`; sq.appendChild(span); } if(game.selected&&game.selected[0]===r&&game.selected[1]===c) sq.classList.add('selected'); if(game.targets.some(([tr,tc])=>tr===r&&tc===c)) sq.classList.add(game.piece(r,c)?'capture':'target'); if(game.lastMove&&(game.lastMove.from[0]===r&&game.lastMove.from[1]===c||game.lastMove.to[0]===r&&game.lastMove.to[1]===c)) sq.classList.add('last'); if(p&&p.type==='king'&&game.checkPlayer===p.player) sq.classList.add('check'); sq.addEventListener('click',()=>clickSquare(r,c)); board.appendChild(sq); }
       const name=document.getElementById('current-player-name'); name.textContent=cap(game.current); name.className=game.current; document.getElementById('turn-counter').textContent=`Move: ${Math.floor(game.turn/2)+1}`; document.getElementById('captured-pieces').innerHTML=game.captured.map(p=>`<span class="chess-piece piece-${p.player}" style="display:inline-grid;width:28px;height:28px" title="${p.player} ${p.type}">${iconFor(p.type)}</span>`).join(''); document.getElementById('move-log').innerHTML=game.log.map((m,i)=>`<div>${i+1}. ${cap(m.player)} ${m.text}</div>`).join(''); document.getElementById('game-status').textContent=game.gameOver?`Checkmate! ${cap(game.current==='white'?'black':'white')} wins.`:game.checkPlayer?`Check! ${cap(game.checkPlayer)} king is under attack.${normalMode==='single'?' You are White; AI is Black.':''}${normalNetworkRole!=='offline'?` Online room: ${normalNetworkRole}${normalRoomId?' '+normalRoomId:''}.`:''}`:`Game in progress...${normalMode==='single'?' You are White; AI is Black.':''}${normalNetworkRole!=='offline'?` Online room: ${normalNetworkRole}${normalRoomId?' '+normalRoomId:''}.`:''}`; document.getElementById('undo-btn').disabled=!(game.undoStack&&game.undoStack.length)||aiThinking; document.getElementById('sound-btn').textContent=soundEnabled?'Sound: On':'Sound: Off'; scheduleNormalAiTurn(); }
-    function clickSquare(r,c){ unlockAudio(); if(game.gameOver||aiThinking||isNormalAiTurn()) return; const p=game.piece(r,c); if(game.selected){ const [sr,sc]=game.selected; if(game.targets.some(([tr,tc])=>tr===r&&tc===c)){ if(normalNetworkRole==='guest'){ sendNormalMoveRequest(sr,sc,r,c); game.selected=null; game.targets=[]; render(); return; } const moved=game.move(sr,sc,r,c); if(moved) broadcastNormalState(); game.selected=null; game.targets=[]; render(); return; } game.selected=null; game.targets=[]; } if(p&&p.player===game.current){ game.selected=[r,c]; game.targets=game.moves(r,c); } render(); }
+    function clickSquare(r,c){ unlockAudio(); if(game.gameOver||aiThinking||isNormalAiTurn()) return; const p=game.piece(r,c); if(game.selected){ const [sr,sc]=game.selected; if(game.targets.some(([tr,tc])=>tr===r&&tc===c)){ if(normalNetworkRole==='guest'){ sendNormalMoveRequest(sr,sc,r,c); game.selected=null; game.targets=[]; render(); return; } const result=game.move(sr,sc,r,c); if(result==='promotion'){ showNormalPromotion(sr,sc,r,c); game.selected=null; game.targets=[]; render(); return; } if(result) broadcastNormalState(); game.selected=null; game.targets=[]; render(); return; } game.selected=null; game.targets=[]; } if(p&&p.player===game.current){ game.selected=[r,c]; game.targets=game.moves(r,c); } render(); }
     function isNormalAiTurn(){ return normalMode==='single' && game.current==='black' && !game.gameOver; }
     function chooseNormalAiMove(){
       const moves=game.legalMovesFor('black');
@@ -208,13 +254,13 @@
       aiThinking=true;
       setTimeout(performNormalAiTurn,NORMAL_AI_DELAY);
     }
-    function serializeNormalGame(){ return {board:game.board, turn:game.turn, log:game.log, captured:game.captured, lastMove:game.lastMove, gameOver:game.gameOver, checkPlayer:game.checkPlayer}; }
-    function applyNormalRemoteState(state){ if(!state) return; game.board=state.board; game.turn=state.turn; game.log=state.log||[]; game.captured=state.captured||[]; game.lastMove=state.lastMove||null; game.gameOver=!!state.gameOver; game.checkPlayer=state.checkPlayer||null; game.selected=null; game.targets=[]; aiThinking=false; render(); }
+    function serializeNormalGame(){ return {board:game.board, turn:game.turn, log:game.log, captured:game.captured, lastMove:game.lastMove, gameOver:game.gameOver, checkPlayer:game.checkPlayer, lastPawnMove:game.lastPawnMove}; }
+    function applyNormalRemoteState(state){ if(!state) return; game.board=state.board; game.turn=state.turn; game.log=state.log||[]; game.captured=state.captured||[]; game.lastMove=state.lastMove||null; game.gameOver=!!state.gameOver; game.checkPlayer=state.checkPlayer||null; game.lastPawnMove=state.lastPawnMove||null; game.selected=null; game.targets=[]; aiThinking=false; render(); }
     function updateNormalOnlineStatus(text){ const status=document.getElementById('game-status'); if(status) status.textContent=text; }
     function loadNormalPeerJs(){ if(window.Peer) return Promise.resolve(); return new Promise((resolve,reject)=>{ const existing=document.querySelector('script[data-peerjs]'); if(existing){ existing.addEventListener('load',resolve,{once:true}); existing.addEventListener('error',reject,{once:true}); return; } const script=document.createElement('script'); script.src=NORMAL_PEERJS_CDN; script.dataset.peerjs='true'; script.onload=resolve; script.onerror=()=>reject(new Error('PeerJS failed to load')); document.head.appendChild(script); }); }
-    function connectNormalHostConn(conn){ normalHostConnections.push(conn); conn.on('open',()=>{ conn.send({type:'state', state:serializeNormalGame()}); render(); }); conn.on('data',msg=>{ if(msg?.type==='move'){ const ok=game.move(msg.fr,msg.fc,msg.tr,msg.tc); if(ok){ render(); broadcastNormalState(); } else if(conn.open) conn.send({type:'move-rejected', reason:'Not a legal move for the current turn.'}); } }); conn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); }); conn.on('close',()=>{ normalHostConnections=normalHostConnections.filter(c=>c!==conn); render(); }); }
+    function connectNormalHostConn(conn){ normalHostConnections.push(conn); conn.on('open',()=>{ conn.send({type:'state', state:serializeNormalGame()}); render(); }); conn.on('data',msg=>{ if(msg?.type==='move'){ const ok=game.move(msg.fr,msg.fc,msg.tr,msg.tc,msg.promo||null); if(ok){ render(); broadcastNormalState(); } else if(conn.open) conn.send({type:'move-rejected', reason:'Not a legal move for the current turn.'}); } }); conn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); }); conn.on('close',()=>{ normalHostConnections=normalHostConnections.filter(c=>c!==conn); render(); }); }
     function broadcastNormalState(){ if(normalNetworkRole!=='host') return; const packet={type:'state', state:serializeNormalGame()}; for(const conn of normalHostConnections.filter(c=>c.open)) conn.send(packet); }
-    function sendNormalMoveRequest(fr,fc,tr,tc){ if(normalNetworkRole==='guest' && normalRoomConn?.open) normalRoomConn.send({type:'move',fr,fc,tr,tc}); }
+    function sendNormalMoveRequest(fr,fc,tr,tc,promo=null){ if(normalNetworkRole==='guest' && normalRoomConn?.open) normalRoomConn.send({type:'move',fr,fc,tr,tc,promo}); }
     async function hostNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=code || new URLSearchParams(location.search).get('room') || `normalchess-${Math.random().toString(36).slice(2,8)}`; normalNetworkRole='host'; normalRoomPeer=new Peer(normalRoomId); normalRoomPeer.on('open',()=>{ render(); }); normalRoomPeer.on('connection',connectNormalHostConn); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); }); render(); }
     async function joinNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=(code || new URLSearchParams(location.search).get('room') || '').trim(); if(!normalRoomId){ updateNormalOnlineStatus('Missing room code.'); return; } normalNetworkRole='guest'; normalRoomPeer=new Peer(); normalRoomPeer.on('open',()=>{ normalRoomConn=normalRoomPeer.connect(normalRoomId,{reliable:true}); normalRoomConn.on('open',render); normalRoomConn.on('data',msg=>{ if(msg?.type==='state') applyNormalRemoteState(msg.state); else if(msg?.type==='move-rejected') updateNormalOnlineStatus(`Move rejected: ${msg.reason||'not your turn.'}`); }); normalRoomConn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); }); normalRoomConn.on('close',()=>{ normalNetworkRole='offline'; render(); }); }); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); }); render(); }
     async function quickNormalMatch(){ await loadNormalPeerJs(); normalRoomId=NORMAL_QUICK_MATCH_ROOM; normalNetworkRole='host'; normalRoomPeer=new Peer(NORMAL_QUICK_MATCH_ROOM); normalRoomPeer.on('open',()=>{ render(); }); normalRoomPeer.on('connection',connectNormalHostConn); normalRoomPeer.on('error',err=>{ if(err.type==='unavailable-id') joinNormalRoom(NORMAL_QUICK_MATCH_ROOM); else updateNormalOnlineStatus(`Quick match error: ${err.type||err.message}`); }); render(); }
@@ -237,6 +283,30 @@
       const el=document.getElementById(id);
       if(!el){ console.error(`[Normal Chess] Missing button: #${id}`); return; }
       el.addEventListener('click', handler);
+    }
+
+    function showNormalPromotion(fr,fc,tr,tc){
+      const modal=document.getElementById('normal-promotion-modal');
+      const box=document.getElementById('normal-promotion-choices');
+      box.innerHTML='';
+      normalPromotionFrom=[fr,fc];
+      normalPromotionTo=[tr,tc];
+      for(const type of ['queen','rook','bishop','knight']){
+        const el=document.createElement('div');
+        el.className='promotion-choice';
+        const piece=document.createElement('span');
+        piece.className='chess-piece piece-white piece-'+type;
+        piece.innerHTML=iconFor(type);
+        el.appendChild(piece);
+        el.onclick=()=>{
+          game.move(normalPromotionFrom[0],normalPromotionFrom[1],normalPromotionTo[0],normalPromotionTo[1],type);
+          if(normalNetworkRole==='host') broadcastNormalState();
+          modal.classList.add('hidden');
+          render();
+        };
+        box.appendChild(el);
+      }
+      modal.classList.remove('hidden');
     }
 
     bindClick('normal-player-vs-ai-btn',()=>startNormalGame('single'));
@@ -271,6 +341,7 @@
     if(onlineMode){ startNormalGame('multi'); if(onlineMode==='host') hostNormalRoom(normalParams.get('room')); else if(onlineMode==='guest') joinNormalRoom(normalParams.get('room')); else if(onlineMode==='quick') quickNormalMatch(); }
     console.log('[Normal Chess] boot ok',{squares:document.querySelectorAll('.square').length,pieces:Array.from(document.querySelectorAll('.chess-piece')).length});
   })();
+  <div id="normal-promotion-modal" class="modal hidden"><div class="modal-content"><h2>Promote Pawn</h2><p>Choose a piece:</p><div id="normal-promotion-choices" class="promotion-choices"></div></div></div>
   </script>
 </body>
 </html>
