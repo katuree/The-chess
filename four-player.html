@@ -576,12 +576,12 @@
         const [sr,sc]=game.selected;
         if(game.targets.some(([tr,tc])=>tr===r&&tc===c)){
           if(networkRole==='guest'){
-            // Apply move locally AND send to host as confirmation
-            const result=game.move(sr,sc,r,c);
-            if(result==='promotion'){ showPromotion(); game.selected=null; game.targets=[]; render(); return; }
-            if(result) sendMoveRequest(sr,sc,r,c,null);
-            else { document.getElementById('room-status').textContent='Move rejected by host.'; }
-            game.selected=null; game.targets=[]; render(); return;
+            // Send move to host for validation — don't apply locally until confirmed
+            if(pendingGuestMove) return; // Already waiting for confirmation
+            pendingGuestMove = true;
+            // Keep the selection visible while waiting
+            sendMoveRequest(sr,sc,r,c,null);
+            return;
           }
           const result=game.move(sr,sc,r,c);
           if(result==='promotion') showPromotion();
@@ -688,11 +688,14 @@
       
       // If this is a guest and the state was explicitly rejected (moveCount same as before),
       // only revert if we expected a change (we had applied a move and are waiting for confirmation)
-      if(networkRole==='guest' && state.moveCount === prevMc && prevMc > 0){
+      if(networkRole==='guest' && pendingGuestMove && state.moveCount === prevMc && prevMc > 0){
         game.board=prevBoard;
         game.turn=prevTurn;
+        pendingGuestMove = null;
         render();
         document.getElementById('room-status').textContent='Move rejected by host. Not your turn or invalid.';
+      } else {
+        pendingGuestMove = null;
       }
     }
     // Color selection state
@@ -700,6 +703,7 @@
     let roomPlayers = {}; // { peerId: 'color'|null }
     let roomColorAssignments = { yellow:false, red:false, green:false, blue:false };
     let roomGameStarted = false;
+    let pendingGuestMove = false; // Guest applied a move locally, waiting for host confirmation
 
     function updateRoomUi(){
       const status=document.getElementById('room-status');
@@ -1078,7 +1082,10 @@
         });
         roomConn.on('data',msg=>{
           if(msg?.type==='state') applyRemoteState(msg.state);
-          else if(msg?.type==='move-rejected') document.getElementById('room-status').textContent=`Move rejected: ${msg.reason||'not your turn.'}`;
+          else if(msg?.type==='move-rejected'){
+            document.getElementById('room-status').textContent=`Move rejected: ${msg.reason||'not your turn.'}`;
+            pendingGuestMove = false;
+          }
           else if(msg?.type==='color-assignments'){
             // Host sent color assignments
             roomColorAssignments = msg.assignments || roomColorAssignments;
@@ -1093,6 +1100,7 @@
             updateLobbyPanel();
           } else if(msg?.type==='game-start'){
             // Host started the game
+            pendingGuestMove = null;
             document.getElementById('fp-lobby-panel').classList.add('hidden');
             startGameWithColors(msg.colors || {});
             // Apply the host's game state if provided
