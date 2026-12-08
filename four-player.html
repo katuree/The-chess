@@ -897,16 +897,20 @@
         // Host stores state locally, guests poll for it
         localRoomState = serializeGame();
         pollTimer = setInterval(()=>{
-          // Broadcast to any polling guests (simulated via localStorage)
+          // Update localRoomState with fresh game state
+          localRoomState = serializeGame();
+          // Broadcast to any polling guests via localStorage
           const key = 'chess-room-'+roomId;
           const prev = localStorage.getItem(key);
           const cur = JSON.stringify(localRoomState);
           if(prev !== cur){
             localStorage.setItem(key, cur);
-            // Also notify connected guests via PeerJS if available
-            broadcastState();
           }
-        }, 1000);
+          // Also notify connected guests via PeerJS if available
+          for(const conn of hostConnections.filter(c=>c.open)){
+            try { conn.send({type:'state', state:localRoomState}); } catch(e) {}
+          }
+        }, 500);
         // Also set up localStorage-based sync for guests
         setupGuestStorageSync();
       } else if(networkRole==='guest'){
@@ -977,6 +981,11 @@
             roomColorAssignments[msg.color] = true;
           }
           updateLobbyPanel();
+        } else if(msg?.type==='request-state'){
+          // Guest is requesting the current game state
+          if(conn.open){
+            conn.send({type:'state', state:serializeGame()});
+          }
         }
       });
       conn.on('error',err=>{ document.getElementById('room-status').textContent=`Connection error: ${err?.type||err?.message||err}`; });
@@ -1086,6 +1095,8 @@
             // Host started the game
             document.getElementById('fp-lobby-panel').classList.add('hidden');
             startGameWithColors(msg.colors || {});
+            // Apply the host's game state if provided
+            if(msg.state) applyRemoteState(msg.state);
           }
         });
         roomConn.on('error',err=>{ document.getElementById('room-status').textContent=`Connection error: ${err?.type||err?.message||err}`; });
@@ -1182,12 +1193,11 @@
       document.getElementById('fp-lobby-panel').classList.add('hidden');
     });
     document.getElementById('fp-start-game-btn').addEventListener('click',()=>{
-      // Host starts the game
       if(networkRole==='host' && assignedColor && Object.keys(roomPlayers).length===4){
-        // Broadcast colors to all players
+        // Broadcast game start to all connected players with their colors
         for(const conn of hostConnections.filter(c=>c.open)){
           try {
-            conn.send({type:'game-start', colors:{...roomPlayers}});
+            conn.send({type:'game-start', colors:{...roomPlayers}, state:serializeGame()});
           } catch(e){}
         }
         startGameWithColors(roomPlayers);
