@@ -954,11 +954,15 @@
     }
     function connectHostConn(conn){
       hostConnections.push(conn);
-      assignColorsToPlayers();
-      // Send current color assignments to this new player
-      conn.send({type:'color-assignments', assignments:{...roomColorAssignments}, players:{...roomPlayers}});
-      
-      conn.on('open',()=>{ conn.send({type:'state', state:serializeGame()}); updateRoomUi(); updateLobbyPanel(); });
+      // Assign colors when connection opens (conn.peer is only available then)
+      conn.on('open',()=>{
+        assignColorsToPlayers();
+        // Send current color assignments to this new player
+        conn.send({type:'color-assignments', assignments:{...roomColorAssignments}, players:{...roomPlayers}});
+        conn.send({type:'state', state:serializeGame()});
+        updateRoomUi();
+        updateLobbyPanel();
+      });
       conn.on('data',msg=>{
         if(msg?.type==='move'){
           const ok=game.move(msg.fr,msg.fc,msg.tr,msg.tc,msg.promo||null);
@@ -1015,9 +1019,6 @@
       roomPeer.on('open',()=>{ updateRoomUi(); if(copyInvite) copyRoomInvite(); updateLobbyPanel(); });
       roomPeer.on('connection',conn=>{
         connectHostConn(conn);
-        assignColorsToPlayers();
-        // Send current color assignments to this new player
-        conn.send({type:'color-assignments', assignments:{...roomColorAssignments}, players:roomPlayers});
       });
       roomPeer.on('error',err=>{ document.getElementById('room-status').textContent=`Room error: ${err.type||err.message}`; });
       updateRoomUi();
