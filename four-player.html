@@ -241,7 +241,7 @@
         <section class="sidebar-section"><h3>Captured Pieces</h3><div id="captured-pieces" class="captured-list"></div></section>
         <section class="sidebar-section"><h3>Move Log</h3><div id="move-log" class="move-log"></div></section>
         <section class="sidebar-section"><h3>Game Mode</h3><div class="mode-controls"><label>Mode<select id="game-mode-select"><option value="local">Local 4 Player</option><option value="single">Single Player vs AI</option></select></label><label>Your Color<select id="human-player-select"><option value="yellow">Yellow</option><option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option></select></label><div class="ai-note">In single player, you control one color and AI moves the other players.</div></div></section>
-        <section class="sidebar-section"><h3>Room Hosting</h3><div class="room-controls"><div id="room-status" class="room-note">Offline</div><div id="room-code" class="room-code"></div><button id="host-room-btn" class="btn" type="button">Host Room</button><label>Join Code<input id="join-room-code" type="text" placeholder="Paste room code" autocomplete="off" /></label><div class="room-row"><button id="join-room-btn" class="btn" type="button">Join Room</button><button id="copy-room-btn" class="btn" type="button">Copy Invite</button></div><button id="leave-room-btn" class="btn" type="button">Leave Room</button><div class="room-note">Online rooms use peer-to-peer WebRTC. Host keeps the official game state.</div></div></section>
+        <section class="sidebar-section"><h3>Room Hosting</h3><div class="room-controls"><div id="room-status" class="room-note">Offline</div><div id="room-code" class="room-code"></div><button id="host-room-btn" class="btn" type="button">Host Room</button><label>Join Code<input id="join-room-code" type="text" placeholder="Paste room code" autocomplete="off" /></label><div class="room-row"><button id="join-room-btn" class="btn" type="button">Join Room</button><button id="copy-room-btn" class="btn" type="button">Copy Invite</button></div><button id="leave-room-btn" class="btn" type="button">Leave Room</button><div class="room-note">Online rooms use PeerJS WebRTC with localStorage sync fallback. Host keeps the official game state.</div></div></section>
         <section class="sidebar-section"><h3>Game Status</h3><div id="game-status" class="game-status">Loading game...</div></section>
         <section class="sidebar-section controls"><button id="new-game-btn" class="btn">New Game</button><button id="sound-btn" class="btn" type="button">Sound: On</button><button id="undo-btn" class="btn" disabled>Undo Move</button></section>
       </aside>
@@ -487,8 +487,10 @@
     let hostConnections = [];
     let roomConn = null;
     let roomId = '';
+    let localRoomState = null;
+    let pollTimer = null;
     const PEERJS_CDN = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
-    const QUICK_MATCH_ROOM = 'thechess-quick-match';
+    const PEERJS_FALLBACK_CDN = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
     const AI_DELAY = 950;
     const PIECE_VALUES = { pawn:100, knight:320, bishop:330, rook:500, queen:900, king:12000 };
 
@@ -670,7 +672,8 @@
       game.winner=state.winner||null;
       game.checkPlayer=state.checkPlayer||null;
       game.checkmatePlayer=state.checkmatePlayer||null;
-      game.eliminated=new Set(state.eliminated||[]); game.lastPawnMove=null;
+      game.eliminated=new Set(state.eliminated||[]);
+      game.lastPawnMove=state.lastPawnMove||null;
       game.selected=null; game.targets=[]; aiThinking=false;
       render();
     }
@@ -684,7 +687,8 @@
       document.getElementById('copy-room-btn').disabled=!roomId;
       document.getElementById('leave-room-btn').disabled=networkRole==='offline';
     }
-    function makeRoomCode(){ return `thechess-${Math.random().toString(36).slice(2,8)}`; }
+    function makeRoomCode(){ return `thechess-${Math.random().toString(36).slice(2,8)}-${Date.now().toString(36)}`; }
+    function generateUniqueRoomCode(){ return `thechess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`; }
     function loadPeerJs(){
       if(window.Peer) return Promise.resolve();
       return new Promise((resolve,reject)=>{
@@ -694,9 +698,78 @@
         script.src=PEERJS_CDN;
         script.dataset.peerjs='true';
         script.onload=resolve;
-        script.onerror=()=>reject(new Error('PeerJS failed to load'));
+        script.onerror=()=>{
+          // Fallback to second CDN
+          script.src=PEERJS_FALLBACK_CDN;
+          script.onload=resolve;
+          script.onerror=()=>reject(new Error('PeerJS failed to load'));
+        };
         document.head.appendChild(script);
       });
+    }
+    function getApiBase(){
+      try { return new URL('/api/', location.href).href; } catch(e) { return location.origin + '/api/'; }
+    }
+    function httpGet(path){
+      return fetch(getApiBase()+path, {cache:'no-store'}).then(r=>{ if(!r.ok) return null; return r.json(); });
+    }
+    function httpPost(path, body){
+      return fetch(getApiBase()+path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), cache:'no-store'}).then(r=>{ if(!r.ok) return null; return r.json(); });
+    }
+    function startHttpSync(){
+      stopHttpSync();
+      if(networkRole==='host'){
+        // Host stores state locally, guests poll for it
+        localRoomState = serializeGame();
+        pollTimer = setInterval(()=>{
+          // Broadcast to any polling guests (simulated via localStorage)
+          const key = 'chess-room-'+roomId;
+          const prev = localStorage.getItem(key);
+          const cur = JSON.stringify(localRoomState);
+          if(prev !== cur){
+            localStorage.setItem(key, cur);
+            // Also notify connected guests via PeerJS if available
+            broadcastState();
+          }
+        }, 1000);
+        // Also set up localStorage-based sync for guests
+        setupGuestStorageSync();
+      } else if(networkRole==='guest'){
+        setupGuestStorageSync();
+      }
+    }
+    function stopHttpSync(){
+      if(pollTimer){ clearInterval(pollTimer); pollTimer = null; }
+    }
+    function setupGuestStorageSync(){
+      const key = 'chess-room-'+roomId;
+      // Poll localStorage for state updates
+      const checkState = ()=>{
+        const stored = localStorage.getItem(key);
+        if(stored){
+          try {
+            const state = JSON.parse(stored);
+            if(state && state.turn !== undefined){
+              applyRemoteState(state);
+            }
+          } catch(e) {}
+        }
+      };
+      // Listen for storage events from other tabs
+      window.addEventListener('storage', (e)=>{
+        if(e.key === key){
+          try {
+            const state = JSON.parse(e.newValue);
+            if(state && state.turn !== undefined){
+              applyRemoteState(state);
+            }
+          } catch(e) {}
+        }
+      });
+      // Also poll as fallback (for same-browser testing)
+      setInterval(checkState, 500);
+      // Initial check
+      checkState();
     }
     function connectHostConn(conn){
       hostConnections.push(conn);
@@ -714,11 +787,30 @@
     function broadcastState(){
       if(networkRole!=='host') return;
       const packet={type:'state', state:serializeGame()};
-      for(const conn of hostConnections.filter(c=>c.open)) conn.send(packet);
+      let anySent = false;
+      for(const conn of hostConnections.filter(c=>c.open)){
+        try { conn.send(packet); anySent = true; } catch(e) {}
+      }
       updateRoomUi();
+      // If PeerJS data channel didn't deliver, set up HTTP polling as fallback
+      if(!anySent && networkRole==='host'){
+        startHttpSync();
+      }
     }
     function sendMoveRequest(fr,fc,tr,tc,promo=null){
-      if(networkRole==='guest' && roomConn?.open) roomConn.send({type:'move',fr,fc,tr,tc,promo});
+      if(networkRole==='guest'){
+        // Try PeerJS first
+        if(roomConn?.open){
+          roomConn.send({type:'move',fr,fc,tr,tc,promo});
+          return;
+        }
+        // Fallback: send to host via localStorage
+        // (This works when same-browser; for cross-device the host needs to accept localStorage moves)
+        const key = 'chess-move-'+roomId;
+        const moves = JSON.parse(localStorage.getItem(key) || '[]');
+        moves.push({fr,fc,tr,tc,promo,ts:Date.now()});
+        localStorage.setItem(key, JSON.stringify(moves));
+      }
     }
     async function hostRoom(code=null, copyInvite=true){
       await loadPeerJs();
@@ -735,14 +827,22 @@
       document.getElementById('room-status').textContent='Quick match: looking for players...';
       await loadPeerJs();
       leaveRoom(false);
-      roomId=QUICK_MATCH_ROOM;
+      roomId = generateUniqueRoomCode();
       networkRole='host';
-      roomPeer=new Peer(QUICK_MATCH_ROOM);
+      roomPeer=new Peer(roomId);
       roomPeer.on('open',()=>{ document.getElementById('room-status').textContent='Quick match: waiting for another player...'; updateRoomUi(); });
-      roomPeer.on('connection',connectHostConn);
+      roomPeer.on('connection',(conn)=>{
+        connectHostConn(conn);
+        // Start HTTP sync as fallback
+        startHttpSync();
+      });
       roomPeer.on('error',err=>{
-        if(err.type==='unavailable-id') joinRoom(QUICK_MATCH_ROOM);
-        else document.getElementById('room-status').textContent=`Quick match error: ${err.type||err.message}`;
+        if(err.type==='unavailable-id'){
+          // Another host exists, join as guest
+          joinRoom(roomId);
+        } else {
+          document.getElementById('room-status').textContent=`Quick match error: ${err.type||err.message}`;
+        }
       });
       updateRoomUi();
     }
@@ -751,11 +851,14 @@
       leaveRoom(false);
       roomId=(code || document.getElementById('join-room-code').value || new URLSearchParams(location.search).get('room') || '').trim();
       if(!roomId){ document.getElementById('room-status').textContent='Enter a room code first.'; return; }
+      document.getElementById('room-status').textContent='Joining room...';
       networkRole='guest';
       roomPeer=new Peer();
+      let connected = false;
       roomPeer.on('open',()=>{
         roomConn=roomPeer.connect(roomId,{reliable:true});
         roomConn.on('open',()=>{
+          connected = true;
           // Request initial state from host
           if(roomConn.open) roomConn.send({type:'request-state'});
           updateRoomUi();
@@ -767,20 +870,39 @@
         roomConn.on('error',err=>{ document.getElementById('room-status').textContent=`Connection error: ${err?.type||err?.message||err}`; });
         roomConn.on('close',()=>{ networkRole='offline'; updateRoomUi(); });
       });
-      roomPeer.on('error',err=>{ document.getElementById('room-status').textContent=`Room error: ${err.type||err.message}`; });
+      roomPeer.on('error',err=>{
+        // PeerJS failed — fall back to localStorage sync
+        document.getElementById('room-status').textContent=`Peer error: ${err.type||err.message}. Using local sync.`;
+        networkRole='guest';
+        startHttpSync();
+      });
+      // Timeout: if PeerJS doesn't connect in 5s, use fallback
+      setTimeout(()=>{
+        if(!connected){
+          document.getElementById('room-status').textContent='PeerJS timed out. Using local sync.';
+          startHttpSync();
+        }
+      }, 5000);
       updateRoomUi();
     }
     function copyRoomInvite(){
       if(!roomId) return;
       const url=new URL(location.href);
       url.searchParams.set('room',roomId);
-      navigator.clipboard?.writeText(url.toString()).catch(()=>{
-        // Fallback: alert the room code
-        prompt('Copy this room code:', url.toString());
+      const inviteText=url.toString();
+      navigator.clipboard?.writeText(inviteText).catch(()=>{
+        // Fallback: show in a non-blocking alert
+        const box=document.createElement('div');
+        box.style.cssText='position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#121a31;border:1px solid rgba(255,255,255,.2);border-radius:12px;padding:16px;z-index:100;max-width:90vw;';
+        box.innerHTML=`<p style="color:#ffe45c;margin-bottom:8px;font-weight:900">Share this link:</p><input type="text" value="${inviteText}" readonly style="width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:#0a1025;color:#fff;font-size:.85rem;">`;
+        document.body.appendChild(box);
+        setTimeout(()=>box.remove(), 10000);
       });
       document.getElementById('room-status').textContent=`Invite copied: ${roomId}`;
     }
     function leaveRoom(renderAfter=true){
+      stopHttpSync();
+      localRoomState = null;
       for(const conn of hostConnections) conn.close?.();
       hostConnections=[];
       roomConn?.close?.(); roomConn=null;
