@@ -256,12 +256,12 @@
       },1000);
     }
 
-    function guestPickColor(color){
+    function guestPickColor(color, btnElement){
       if(guestColorPicked)return;
       guestColorPicked=true;
       assignedColor=color;
       guestColorGrid.querySelectorAll('.color-btn').forEach(b=>b.classList.remove('selected'));
-      event.target.classList.add('selected');
+      btnElement.classList.add('selected');
       guestStatus.textContent='Color selected! Waiting for host to start the game...';
       guestReadyBtn.textContent='Ready!';
       guestReadyBtn.disabled=false;
@@ -289,7 +289,7 @@
         const btn=document.createElement('button');
         btn.className=`color-btn ${color}`;
         btn.textContent=color[0].toUpperCase()+color.slice(1);
-        btn.onclick=()=>{guestPickColor(color)};
+        btn.onclick=()=>{guestPickColor(color, btn)};
         guestColorGrid.appendChild(btn);
       });
     }
