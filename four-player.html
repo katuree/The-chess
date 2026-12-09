@@ -587,13 +587,24 @@
           // Assign a color to the connecting guest
           const available=PLAYERS.filter(c=>!roomColorAssignments[c]);
           if(available.length===0)return;
-          roomPlayers[conn.peer]=available[0];
-          roomColorAssignments[available[0]]=true;
+          // Try to use the guest's preferred color first
+          let chosenColor=null;
+          if(available.includes(conn._preferredColor)){
+            chosenColor=conn._preferredColor;
+          } else {
+            chosenColor=available[0];
+          }
+          roomPlayers[conn.peer]=chosenColor;
+          roomColorAssignments[chosenColor]=true;
           // Send initial state with color assignments
           conn.send({type:'state',state:serializeGame()});
           conn.send({type:'color-assignments',players:{...roomPlayers},assignments:{...roomColorAssignments}});
         });
         conn.on('data',(msg)=>{
+          if(msg?.type==='request-color'){
+            conn._preferredColor=msg.color;
+            return;
+          }
           if(msg?.type==='request-state'){
             conn.send({type:'state',state:serializeGame()});
             conn.send({type:'color-assignments',players:{...roomPlayers},assignments:{...roomColorAssignments}});
@@ -616,9 +627,18 @@
       gameMode='room';
       await loadPeerJs();
       roomPeer=new Peer();
+      // Read preferred color from URL
+      const urlParams=new URLSearchParams(location.search);
+      const preferredColor=urlParams.get('color');
       roomPeer.on('open',()=>{
         roomConn=roomPeer.connect(roomId,{reliable:true});
-        roomConn.on('open',()=>{roomConn.send({type:'request-state'});});
+        roomConn.on('open',()=>{
+          // Send preferred color to host
+          if(preferredColor){
+            roomConn.send({type:'request-color',color:preferredColor});
+          }
+          roomConn.send({type:'request-state'});
+        });
         roomConn.on('data',(msg)=>{
           if(msg?.type==='state')applyRemoteState(msg.state);
           else if(msg?.type==='move-rejected')document.getElementById('game-status').textContent='Move rejected: '+msg.reason;
