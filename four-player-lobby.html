@@ -243,13 +243,9 @@
     // ---- EVENT LISTENERS ----
     document.getElementById('fp-host-role').addEventListener('click',()=>{
       hostRoom();
-      // Show color buttons after a brief delay (simulating room ready)
-      setTimeout(()=>{
-        if(!assignedColor&&Object.keys(roomPlayers).length===0){
-          hostColorSelect.classList.remove('hidden');
-          assignHostColorButtons();
-        }
-      },300);
+      // Show color buttons immediately after room creation
+      hostColorSelect.classList.remove('hidden');
+      assignHostColorButtons();
     });
     document.getElementById('fp-guest-role').addEventListener('click',showGuestPanel);
     document.getElementById('fp-back-to-roles').addEventListener('click',showRoles);
