@@ -21,18 +21,6 @@
     input{width:100%;border:1px solid rgba(255,255,255,.22);border-radius:12px;padding:14px 16px;background:#101a33;color:#fff;font-weight:800;font-size:1rem}
     .status{min-height:48px;padding:12px;border-radius:10px;background:rgba(0,0,0,.28);line-height:1.45;color:#dce6ff;font-size:.95rem}
     .row{display:grid;grid-template-columns:1fr auto;gap:10px}
-    .host-panel{display:grid;gap:10px}
-    .code-box{padding:12px;border-radius:10px;background:rgba(0,0,0,.2);font-family:monospace;font-size:1.1rem;color:#ffe45c;word-break:break-all;border:1px solid rgba(255,255,255,.1)}
-    .player-list{min-height:36px;padding:8px;border-radius:8px;background:rgba(0,0,0,.18);display:grid;gap:4px;text-align:left;font-size:.9rem;color:#dce6ff}
-    .color-grid{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-    .color-btn{padding:12px 20px;border-radius:10px;border:2px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#f5f7ff;cursor:pointer;font-weight:900;font-size:.95rem;transition:all .15s ease}
-    .color-btn:hover{transform:translateY(-2px);filter:brightness(1.2)}
-    .color-btn.selected{border-color:#ffe45c;background:rgba(255,228,92,.15)}
-    .color-btn.yellow{border-color:#ffd700;color:#ffd700}.color-btn.red{border-color:#ff5757;color:#ff5757}
-    .color-btn.green{border-color:#32cd72;color:#32cd72}.color-btn.blue{border-color:#6ea0ff;color:#6ea0ff}
-    .color-btn.yellow.selected{background:rgba(255,215,0,.2)}.color-btn.red.selected{background:rgba(255,87,87,.2)}
-    .color-btn.green.selected{background:rgba(50,205,114,.2)}.color-btn.blue.selected{background:rgba(110,160,255,.2)}
-    .player-color{color:#aebce0}.player-color.assigned{font-weight:900}
     .role-section{display:grid;gap:12px;margin:16px 0}
     .role-card{padding:24px;border-radius:16px;border:2px solid rgba(255,255,255,.15);cursor:pointer;transition:all .2s ease;background:rgba(255,255,255,.05)}
     .role-card:hover{transform:translateY(-3px);filter:brightness(1.15);border-color:rgba(255,255,255,.3)}
@@ -42,6 +30,7 @@
     .role-card.guest-card:hover{border-color:rgba(246,179,67,.6);box-shadow:0 0 30px rgba(246,179,67,.2)}
     .role-title{font-size:1.35rem;font-weight:900;margin-bottom:4px}
     .role-desc{color:#aebce0;font-size:.95rem}
+    .code-box{padding:12px;border-radius:10px;background:rgba(0,0,0,.2);font-family:monospace;font-size:1.1rem;color:#ffe45c;word-break:break-all;border:1px solid rgba(255,255,255,.1)}
     @media(max-width:600px){.panel{padding:20px}}
   </style>
 </head>
@@ -57,7 +46,7 @@
       <div class="role-section">
         <div class="role-card host-card" id="fp-host-role">
           <div class="role-title" style="color:#16b984">🏠 Host a Game</div>
-          <div class="role-desc">Create a room, invite others, pick your color</div>
+          <div class="role-desc">Create a room and share the code with others</div>
         </div>
         <div class="role-card guest-card" id="fp-guest-role">
           <div class="role-title" style="color:#f6b343">🚀 Join a Game</div>
@@ -69,19 +58,11 @@
     <!-- Host Flow -->
     <div class="host-panel hidden" id="fp-host-panel">
       <button class="btn secondary" id="fp-back-to-roles" style="padding:8px 16px;font-size:.9rem">← Back</button>
-      <h2 style="font-size:1.15rem">Create a Room</h2>
-      <div class="status" id="fp-host-status">Loading...</div>
+      <h2 style="font-size:1.15rem">Your Room Code</h2>
+      <div class="status" id="fp-host-status">Creating room...</div>
       <div class="code-box" id="fp-room-code">—</div>
       <button class="btn copy" id="fp-copy-btn" type="button">Copy Invite Link</button>
-      <div class="player-list" id="fp-player-list">
-        <div style="color:#aebce0;font-weight:900">Players:</div>
-        <div id="fp-host-players">Waiting for players...</div>
-      </div>
-      <div id="fp-host-color-select" class="hidden">
-        <div style="color:#aebce0;font-weight:900;margin-bottom:6px">Choose your color:</div>
-        <div class="color-grid" id="fp-host-color-grid"></div>
-      </div>
-      <button class="btn start" id="fp-start-btn" type="button" disabled>Start Game</button>
+      <p style="color:#aebce0;font-size:.9rem;margin-top:8px">Share this code with friends. Once they join, the game will start automatically.</p>
     </div>
 
     <!-- Guest Flow -->
@@ -93,242 +74,85 @@
         <input id="fp-room-code-input" placeholder="Paste room code here" autocomplete="off" />
         <button class="btn join" id="fp-join-btn" type="button">Join</button>
       </div>
-      <div class="player-list" id="fp-guest-player-list" style="display:none">
-        <div style="color:#aebce0;font-weight:900">Your color:</div>
-        <div id="fp-guest-color-display" style="font-weight:900;color:#ffe45c">—</div>
-      </div>
     </div>
   </main>
   <script>
   (()=>{
-    const PLAYERS=['yellow','red','green','blue'];
-    const COLORS={yellow:'#ffd700',red:'#ff5757',green:'#32cd72',blue:'#6ea0ff'};
-    const PEERJS_CDN='https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
-    const PEERJS_FALLBACK='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
-
-    let networkRole='offline';
-    let roomCode='';
-    let peer=null;
-    let roomConn=null;
-    let hostConnections=[];
-    let assignedColor=null;
-    let roomPlayers={};
-    let roomColorAssignments={yellow:false,red:false,green:false,blue:false};
-
-    const roleSelection=document.getElementById('role-selection');
-    const hostPanel=document.getElementById('fp-host-panel');
-    const guestPanel=document.getElementById('fp-guest-panel');
-    const hostStatus=document.getElementById('fp-host-status');
-    const guestStatus=document.getElementById('fp-guest-status');
-    const roomCodeEl=document.getElementById('fp-room-code');
-    const roomCodeInput=document.getElementById('fp-room-code-input');
-    const hostPlayersEl=document.getElementById('fp-host-players');
-    const guestPlayerList=document.getElementById('fp-guest-player-list');
-    const guestColorDisplay=document.getElementById('fp-guest-color-display');
-    const hostColorSelect=document.getElementById('fp-host-color-select');
-    const hostColorGrid=document.getElementById('fp-host-color-grid');
-    const startBtn=document.getElementById('fp-start-btn');
-    const copyBtn=document.getElementById('fp-copy-btn');
-
-    function hideAll(){roleSelection.classList.add('hidden');hostPanel.classList.add('hidden');guestPanel.classList.add('hidden');}
-    function showRoles(){roleSelection.classList.remove('hidden');hostPanel.classList.add('hidden');guestPanel.classList.add('hidden');}
-
-    function loadPeerJs(){
-      if(window.Peer) return Promise.resolve();
-      return new Promise((resolve,reject)=>{
-        const script=document.createElement('script');
-        script.src=PEERJS_CDN;
-        script.onload=()=>resolve();
-        script.onerror=()=>{
-          script.src=PEERJS_FALLBACK;
-          script.onload=()=>resolve();
-          script.onerror=()=>reject(new Error('PeerJS failed to load'));
-        };
-        document.head.appendChild(script);
-      });
-    }
-
-    function makeRoomCode(){return `thechess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;}
-
-    function getGameUrl(role,color){
-      const u=new URL('./four-player.html',location.href);
-      u.searchParams.set('role',role);
-      u.searchParams.set('room',roomCode);
-      if(color) u.searchParams.set('color',color);
-      return u.toString();
-    }
-
     // ---- HOST FLOW ----
-    async function hostRoom(){
-      hideAll();
-      hostPanel.classList.remove('hidden');
-      roomCode=makeRoomCode();
-      roomCodeEl.textContent=roomCode;
-      startBtn.disabled=true;
-      assignedColor=null;
-      roomPlayers={};
-      roomColorAssignments={yellow:false,red:false,green:false,blue:false};
-      updateHostLobby();
-      await loadPeerJs();
-      peer=new Peer(roomCode);
-      peer.on('open',()=>{
-        hostStatus.textContent=`Room ${roomCode} ready. Pick your color, then wait for players.`;
-        hostColorSelect.classList.remove('hidden');
-        assignColorButtons(hostColorGrid,hostPickColor);
-      });
-      peer.on('connection',(conn)=>{
-        hostConnections.push(conn);
-        conn.on('open',()=>{
-          assignHostColorToPlayer(conn);
-          conn.send({type:'color-assignments',assignments:{...roomColorAssignments},players:{...roomPlayers}});
-          updateHostLobby();
-        });
-        conn.on('data',(msg)=>{
-          if(msg?.type==='color-picked'){
-            roomPlayers[conn.peer]=msg.color;
-            roomColorAssignments[msg.color]=true;
-            updateHostLobby();
-          }
-        });
-        conn.on('error',(err)=>{hostStatus.textContent=`Connection error: ${err?.type||err?.message}`;});
-        conn.on('close',()=>{
-          hostConnections=hostConnections.filter(c=>c!==conn);
-          updateHostLobby();
-        });
-      });
-      peer.on('error',(err)=>{hostStatus.textContent=`Room error: ${err.type||err.message}`;});
-    }
-
-    function assignHostColorToPlayer(conn){
-      const available=PLAYERS.filter(c=>!roomColorAssignments[c]);
-      if(available.length===0)return;
-      roomPlayers[conn.peer]=available[0];
-      roomColorAssignments[available[0]]=true;
-    }
-
-    function hostPickColor(color){
-      if(roomColorAssignments[color])return;
-      assignedColor=color;
-      roomColorAssignments[color]=true;
-      updateHostLobby();
-    }
-
-    function updateHostLobby(){
-      const players=Object.entries(roomPlayers);
-      hostPlayersEl.innerHTML=players.length>0?players.map(([pid,color])=>`<div class="player-color assigned" style="color:${COLORS[color]}">${color[0].toUpperCase()+color.slice(1)}</div>`).join(''):'Waiting for players...';
-
-      if(!assignedColor&&Object.keys(roomPlayers).length>0){
-        hostColorSelect.classList.remove('hidden');
-      } else {
-        hostColorSelect.classList.add('hidden');
-      }
-
-      startBtn.disabled=!(assignedColor&&Object.keys(roomPlayers).length>=1);
-      if(Object.keys(roomPlayers).length===4&&assignedColor){
-        startBtn.disabled=false;
-        hostStatus.textContent='All 4 players connected! Click Start Game.';
-      } else if(assignedColor){
-        hostStatus.textContent=`${Object.keys(roomPlayers).length}/4 players connected. Click Start Game when ready.`;
-      }
-    }
-
-    function startGame(){
-      if(!assignedColor||Object.keys(roomPlayers).length<1)return;
-      startBtn.disabled=true;
-      startBtn.textContent='Starting...';
-      const colors={...roomPlayers};
-      for(const conn of hostConnections.filter(c=>c.open)){
-        try{conn.send({type:'game-start',colors});}catch(e){}
-      }
-      setTimeout(()=>{location.href=getGameUrl('host',assignedColor);},800);
+    function hostRoom(){
+      document.getElementById('role-selection').classList.add('hidden');
+      document.getElementById('fp-host-panel').classList.remove('hidden');
+      document.getElementById('fp-guest-panel').classList.add('hidden');
+      document.getElementById('fp-host-status').textContent='Creating room...';
+      document.getElementById('fp-room-code').textContent='—';
+      // Generate a room code
+      const roomCode='thechess-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
+      document.getElementById('fp-room-code').textContent=roomCode;
+      document.getElementById('fp-host-status').textContent='Room created! Share this code with your friends.';
+      // Navigate to the game page to start the PeerJS room
+      const url=new URL('./four-player.html',location.href);
+      url.searchParams.set('role','host');
+      url.searchParams.set('room',roomCode);
+      // Small delay to let user see the code
+      setTimeout(()=>{location.href=url.toString();},1500);
     }
 
     // ---- GUEST FLOW ----
-    async function joinRoom(code){
-      if(!code.trim())return;
-      hideAll();
-      guestPanel.classList.remove('hidden');
-      guestStatus.textContent='Joining room...';
-      guestPlayerList.style.display='none';
-      assignedColor=null;
-      roomPlayers={};
-      roomColorAssignments={yellow:false,red:false,green:false,blue:false};
-      await loadPeerJs();
-      peer=new Peer();
-      peer.on('open',()=>{
-        roomConn=peer.connect(code.trim(),{reliable:true});
-        roomConn.on('open',()=>{
-          roomConn.on('data',(msg)=>{
-            if(msg?.type==='color-assignments'){
-              roomColorAssignments=msg.assignments||roomColorAssignments;
-              roomPlayers=msg.players||roomPlayers;
-              if(!assignedColor&&roomPlayers[peer.id]){
-                assignedColor=roomPlayers[peer.id];
-              }
-              guestPlayerList.style.display='grid';
-              guestColorDisplay.textContent=assignedColor||'—';
-              if(assignedColor){
-                guestColorDisplay.style.color=COLORS[assignedColor];
-              }
-              guestStatus.textContent='Joined room. Waiting for host to start...';
-            } else if(msg?.type==='game-start'){
-              guestStatus.textContent='Game starting...';
-              const color=assignedColor||Object.values(roomPlayers).find(c=>c)||null;
-              setTimeout(()=>{location.href=getGameUrl('guest',color);},800);
-            }
-          });
-          guestStatus.textContent='Joined room. Waiting for host to start...';
-          guestPlayerList.style.display='grid';
-          guestColorDisplay.textContent='Waiting...';
-          guestColorDisplay.style.color='#ffe45c';
-        });
-        roomConn.on('error',(err)=>{guestStatus.textContent=`Connection error: ${err?.type||err?.message}`;});
-        roomConn.on('close',()=>{guestStatus.textContent='Host disconnected.';});
-      });
-      peer.on('error',(err)=>{guestStatus.textContent=`Room error: ${err.type||err.message}`;});
+    function showGuestPanel(){
+      document.getElementById('role-selection').classList.add('hidden');
+      document.getElementById('fp-host-panel').classList.add('hidden');
+      document.getElementById('fp-guest-panel').classList.remove('hidden');
+      document.getElementById('fp-guest-status').textContent='Enter a room code below.';
+      document.getElementById('fp-room-code-input').value='';
     }
 
-    function assignColorButtons(container,handler){
-      container.innerHTML='';
-      PLAYERS.forEach(color=>{
-        const btn=document.createElement('button');
-        btn.className=`color-btn ${color}`;
-        btn.textContent=color[0].toUpperCase()+color.slice(1);
-        btn.dataset.color=color;
-        if(!roomColorAssignments[color]){
-          btn.onclick=()=>{
-            container.querySelectorAll('.color-btn').forEach(b=>b.classList.remove('selected'));
-            btn.classList.add('selected');
-            handler(color);
-          };
-        } else {
-          btn.style.opacity='.3';
-          btn.style.cursor='default';
-        }
-        container.appendChild(btn);
+    function joinRoom(){
+      const code=document.getElementById('fp-room-code-input').value.trim();
+      if(!code){
+        document.getElementById('fp-guest-status').textContent='Please enter a room code.';
+        return;
+      }
+      document.getElementById('fp-guest-status').textContent='Connecting...';
+      // Navigate to the game page with the room code
+      const url=new URL('./four-player.html',location.href);
+      url.searchParams.set('role','guest');
+      url.searchParams.set('room',code);
+      setTimeout(()=>{location.href=url.toString();},500);
+    }
+
+    function copyInviteLink(){
+      const code=document.getElementById('fp-room-code').textContent;
+      if(code==='—'||!code)return;
+      const url=location.href.split('?')[0]+'?room='+code;
+      navigator.clipboard?.writeText(url).then(()=>{
+        const btn=document.getElementById('fp-copy-btn');
+        btn.textContent='Copied!';
+        setTimeout(()=>{btn.textContent='Copy Invite Link';},2000);
       });
     }
 
     // ---- EVENT LISTENERS ----
     document.getElementById('fp-host-role').addEventListener('click',hostRoom);
-    document.getElementById('fp-guest-role').addEventListener('click',()=>{
-      hideAll();
-      guestPanel.classList.remove('hidden');
-      guestStatus.textContent='Enter a room code below.';
-      guestPlayerList.style.display='none';
+    document.getElementById('fp-guest-role').addEventListener('click',showGuestPanel);
+    document.getElementById('fp-back-to-roles').addEventListener('click',()=>{
+      document.getElementById('role-selection').classList.remove('hidden');
+      document.getElementById('fp-host-panel').classList.add('hidden');
+      document.getElementById('fp-guest-panel').classList.add('hidden');
     });
-    document.getElementById('fp-back-to-roles').addEventListener('click',showRoles);
-    document.getElementById('fp-back-to-roles-guest').addEventListener('click',showRoles);
-    document.getElementById('fp-start-btn').addEventListener('click',startGame);
-    document.getElementById('fp-copy-btn').addEventListener('click',()=>{
-      navigator.clipboard?.writeText(location.href).then(()=>{copyBtn.textContent='Copied!';setTimeout(()=>{copyBtn.textContent='Copy Invite Link';},2000);});
+    document.getElementById('fp-back-to-roles-guest').addEventListener('click',()=>{
+      document.getElementById('role-selection').classList.remove('hidden');
+      document.getElementById('fp-host-panel').classList.add('hidden');
+      document.getElementById('fp-guest-panel').classList.add('hidden');
     });
-    document.getElementById('fp-join-btn').addEventListener('click',()=>joinRoom(roomCodeInput.value.trim()));
+    document.getElementById('fp-copy-btn').addEventListener('click',copyInviteLink);
+    document.getElementById('fp-join-btn').addEventListener('click',joinRoom);
 
     // Check for invite URL param
     const inviteRoom=new URLSearchParams(location.search).get('room');
     if(inviteRoom){
-      joinRoom(inviteRoom);
+      showGuestPanel();
+      document.getElementById('fp-room-code-input').value=inviteRoom;
+      document.getElementById('fp-guest-status').textContent='Code pasted! Click Join to connect.';
     }
   })();
   </script>

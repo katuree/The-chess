@@ -577,13 +577,28 @@
     async function startOnlineHost(roomId){
       roomId=roomId||`thechess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
       networkRole='host';
+      gameMode='room';
       await loadPeerJs();
       roomPeer=new Peer(roomId);
       roomPeer.on('open',()=>{window.location.search=new URLSearchParams({role:'host',room:roomId}).toString();});
       roomPeer.on('connection',(conn)=>{
         hostConnections.push(conn);
-        conn.on('open',()=>{conn.send({type:'state',state:serializeGame()});});
+        conn.on('open',()=>{
+          // Assign a color to the connecting guest
+          const available=PLAYERS.filter(c=>!roomColorAssignments[c]);
+          if(available.length===0)return;
+          roomPlayers[conn.peer]=available[0];
+          roomColorAssignments[available[0]]=true;
+          // Send initial state with color assignments
+          conn.send({type:'state',state:serializeGame()});
+          conn.send({type:'color-assignments',players:{...roomPlayers},assignments:{...roomColorAssignments}});
+        });
         conn.on('data',(msg)=>{
+          if(msg?.type==='request-state'){
+            conn.send({type:'state',state:serializeGame()});
+            conn.send({type:'color-assignments',players:{...roomPlayers},assignments:{...roomColorAssignments}});
+            return;
+          }
           if(msg?.type==='move'){
             const ok=game.move(msg.fr,msg.fc,msg.tr,msg.tc,msg.promo||null);
             if(ok){render();broadcastState();}
@@ -593,10 +608,12 @@
         conn.on('error',(err)=>{});
         conn.on('close',()=>{hostConnections=hostConnections.filter(c=>c!==conn);});
       });
+      roomPeer.on('error',(err)=>{});
     }
 
     async function startOnlineGuest(roomId){
       networkRole='guest';
+      gameMode='room';
       await loadPeerJs();
       roomPeer=new Peer();
       roomPeer.on('open',()=>{
@@ -605,6 +622,10 @@
         roomConn.on('data',(msg)=>{
           if(msg?.type==='state')applyRemoteState(msg.state);
           else if(msg?.type==='move-rejected')document.getElementById('game-status').textContent='Move rejected: '+msg.reason;
+          else if(msg?.type==='color-assignments'){
+            roomPlayers=msg.players||roomPlayers;
+            roomColorAssignments=msg.assignments||roomColorAssignments;
+          }
         });
         roomConn.on('error',(err)=>{});
         roomConn.on('close',()=>{});
@@ -634,7 +655,9 @@
     if(mode==='single'){gameMode='single';humanPlayer='yellow';restartForMode();}
     else if(mode==='local'){gameMode='local';restartForMode();}
     else if(mode==='online'&&role==='host'&&room){gameMode='room';startOnlineHost(room);}
+    else if(role==='host'&&room){gameMode='room';startOnlineHost(room);}
     else if(mode==='online'&&role==='guest'&&room){gameMode='room';startOnlineGuest(room);}
+    else if(role==='guest'&&room){gameMode='room';startOnlineGuest(room);}
     else{gameMode='local';restartForMode();}
 
     render();
