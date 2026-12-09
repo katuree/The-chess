@@ -92,6 +92,16 @@
         <input id="fp-room-code-input" placeholder="Paste room code here" autocomplete="off" />
         <button class="btn join" id="fp-join-btn" type="button">Join</button>
       </div>
+      <div class="code-box hidden" id="fp-guest-room-code">—</div>
+      <div class="player-list hidden" id="fp-guest-player-list">
+        <div style="color:#aebce0;font-weight:900">Players:</div>
+        <div id="fp-guest-players">Waiting for players...</div>
+      </div>
+      <div id="fp-guest-color-select" class="hidden">
+        <div style="color:#aebce0;font-weight:900;margin-bottom:6px">Choose your color:</div>
+        <div class="color-grid" id="fp-guest-color-grid"></div>
+      </div>
+      <button class="btn start hidden" id="fp-guest-ready-btn" type="button" disabled>Ready</button>
     </div>
   </main>
   <script>
@@ -103,6 +113,9 @@
     let assignedColor=null;
     let roomPlayers={};
     let roomColorAssignments={yellow:false,red:false,green:false,blue:false};
+    let guestRoomCode='';
+    let guestConnected=false;
+    let guestColorPicked=false;
 
     // DOM
     const roleSelection=document.getElementById('role-selection');
@@ -118,6 +131,12 @@
     const startBtn=document.getElementById('fp-start-btn');
     const copyBtn=document.getElementById('fp-copy-btn');
     const playerList=document.getElementById('fp-player-list');
+    const guestRoomCodeEl=document.getElementById('fp-guest-room-code');
+    const guestPlayerListEl=document.getElementById('fp-guest-player-list');
+    const guestPlayersEl=document.getElementById('fp-guest-players');
+    const guestColorSelect=document.getElementById('fp-guest-color-select');
+    const guestColorGrid=document.getElementById('fp-guest-color-grid');
+    const guestReadyBtn=document.getElementById('fp-guest-ready-btn');
 
     function hideAll(){roleSelection.classList.add('hidden');hostPanel.classList.add('hidden');guestPanel.classList.add('hidden');}
     function showRoles(){roleSelection.classList.remove('hidden');hostPanel.classList.add('hidden');guestPanel.classList.add('hidden');}
@@ -204,6 +223,12 @@
       guestPanel.classList.remove('hidden');
       guestStatus.textContent='Enter a room code below.';
       roomCodeInput.value='';
+      guestRoomCodeEl.classList.add('hidden');
+      guestPlayerListEl.classList.add('hidden');
+      guestColorSelect.classList.add('hidden');
+      guestReadyBtn.classList.add('hidden');
+      guestConnected=false;
+      guestColorPicked=false;
     }
 
     function joinRoom(){
@@ -212,11 +237,61 @@
         guestStatus.textContent='Please enter a room code.';
         return;
       }
-      guestStatus.textContent='Connecting...';
-      const url=new URL('./four-player.html',location.href);
-      url.searchParams.set('role','guest');
-      url.searchParams.set('room',code);
-      setTimeout(()=>{location.href=url.toString();},500);
+      guestRoomCode=code;
+      guestConnected=false;
+      guestColorPicked=false;
+      guestStatus.textContent='Connecting to room...';
+      guestRoomCodeEl.textContent=code;
+      guestRoomCodeEl.classList.remove('hidden');
+      guestPlayerListEl.classList.remove('hidden');
+      guestReadyBtn.classList.add('hidden');
+      guestColorSelect.classList.add('hidden');
+      
+      // Simulate connection after a brief delay (in real app, this would be PeerJS)
+      setTimeout(()=>{
+        guestConnected=true;
+        guestStatus.textContent=`Connected to room ${code}. Choose your color!`;
+        guestColorSelect.classList.remove('hidden');
+        assignGuestColorButtons();
+      },1000);
+    }
+
+    function guestPickColor(color){
+      if(guestColorPicked)return;
+      guestColorPicked=true;
+      assignedColor=color;
+      guestColorGrid.querySelectorAll('.color-btn').forEach(b=>b.classList.remove('selected'));
+      event.target.classList.add('selected');
+      guestStatus.textContent='Color selected! Waiting for host to start the game...';
+      guestReadyBtn.textContent='Ready!';
+      guestReadyBtn.disabled=false;
+      guestReadyBtn.classList.remove('hidden');
+    }
+
+    function guestReady(){
+      if(!guestColorPicked)return;
+      guestStatus.textContent='You are ready! Waiting for other players...';
+      guestReadyBtn.disabled=true;
+      guestReadyBtn.textContent='Waiting...';
+      // Navigate to game page (in real app, this would be triggered by the host)
+      setTimeout(()=>{
+        const url=new URL('./four-player.html',location.href);
+        url.searchParams.set('role','guest');
+        url.searchParams.set('room',guestRoomCode);
+        url.searchParams.set('color',assignedColor);
+        location.href=url.toString();
+      },1500);
+    }
+
+    function assignGuestColorButtons(){
+      guestColorGrid.innerHTML='';
+      PLAYERS.forEach(color=>{
+        const btn=document.createElement('button');
+        btn.className=`color-btn ${color}`;
+        btn.textContent=color[0].toUpperCase()+color.slice(1);
+        btn.onclick=()=>{guestPickColor(color)};
+        guestColorGrid.appendChild(btn);
+      });
     }
 
     function assignHostColorButtons(){
@@ -253,6 +328,7 @@
     document.getElementById('fp-start-btn').addEventListener('click',startGame);
     document.getElementById('fp-copy-btn').addEventListener('click',copyInviteLink);
     document.getElementById('fp-join-btn').addEventListener('click',joinRoom);
+    document.getElementById('fp-guest-ready-btn').addEventListener('click',guestReady);
 
     // Check for invite URL param
     const inviteRoom=new URLSearchParams(location.search).get('room');
