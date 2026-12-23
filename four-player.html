@@ -342,14 +342,26 @@
         let r=fr+dr,c=fc+dc;while(r!==tr||c!==tc){if(this.piece(r,c))return null;r+=dr;c+=dc;}
         const kr=fr+dr*2,kc=fc+dc*2,rr=fr+dr,rc=fc+dc;
         if(!this.inBounds(kr,kc)||!this.inBounds(rr,rc))return null;
-        if(this.isSquareAttacked(kr,kc,king.player))return null;
-        if(this.isSquareAttacked(rr,rc,king.player))return null;
-        if(this.isSquareAttacked(fr,fc,king.player))return null;
+        // A square is unsafe only if attacked by a NON-teammate, non-eliminated player.
+        // (The king's own pieces — e.g. the castling rook sliding along the path — must not block castling.)
+        if(this.isSquareAttackedByOthers(kr,kc,king.player))return null;
+        if(this.isSquareAttackedByOthers(rr,rc,king.player))return null;
+        if(this.isSquareAttackedByOthers(fr,fc,king.player))return null;
         return{king,rook,kingTo:[kr,kc],rookTo:[rr,rc]};
       }
       isSquareAttacked(r,c,byPlayer){
         for(let rr=0;rr<14;rr++)for(let cc=0;cc<14;cc++){
           const p=this.piece(rr,cc);if(p&&p.player===byPlayer&&!this.eliminated.has(p.player)){
+            const attacks=this.attackMoves(rr,cc);if(attacks.some(([tr,tc])=>tr===r&&tc===c))return true;
+          }
+        }
+        return false;
+      }
+      isSquareAttackedByOthers(r,c,player){
+        const team=TEAMS[player];
+        for(let rr=0;rr<14;rr++)for(let cc=0;cc<14;cc++){
+          const p=this.piece(rr,cc);
+          if(p&&p.player!==player&&TEAMS[p.player]!==team&&!this.eliminated.has(p.player)){
             const attacks=this.attackMoves(rr,cc);if(attacks.some(([tr,tc])=>tr===r&&tc===c))return true;
           }
         }
