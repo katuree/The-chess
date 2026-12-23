@@ -176,15 +176,79 @@
       .game-sidebar { width: min(720px, 100%); }
       .board { min-width: min(94vw, 600px); min-height: min(94vw, 600px); width: min(94vw, 720px); height: min(94vw, 720px); }
     }
+    /* ---- ONLINE LOBBY (host authority, in-page, no navigation) ---- */
+    #lobby-screen { max-width: 640px; margin: 0 auto; display: grid; gap: 14px; }
+    .lobby-panel { border: 1px solid rgba(255,255,255,.16); border-radius: 18px; padding: 18px; background: rgba(255,255,255,.065); display: grid; gap: 10px; }
+    .lobby-panel h3 { color: #ffe45c; font-size: 1rem; margin: 0; }
+    .lobby-code-box { padding: 10px; border-radius: 10px; background: rgba(0,0,0,.28); font-family: Consolas, monospace; font-size: 1.05rem; color: #ffe45c; word-break: break-all; border: 1px solid rgba(255,255,255,.12); text-align: center; }
+    .lobby-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+    .lobby-input { width: 100%; border: 1px solid rgba(255,255,255,.22); border-radius: 10px; padding: 10px 12px; background: #101a33; color: #fff; font-weight: 700; font-size: .95rem; }
+    .lobby-status { min-height: 42px; padding: 9px; border-radius: 10px; background: rgba(0,0,0,.28); line-height: 1.4; color: #dce6ff; font-size: .9rem; }
+    .lobby-player-list { display: grid; gap: 4px; font-size: .9rem; }
+    .lobby-player-row { display: flex; justify-content: space-between; padding: 5px 8px; border-radius: 8px; background: rgba(0,0,0,.18); }
+    .lobby-color-grid { display: flex; gap: 8px; flex-wrap: wrap; }
+    .lobby-color-btn { padding: 9px 14px; border-radius: 9px; border: 2px solid rgba(255,255,255,.3); background: rgba(255,255,255,.08); color: #f5f7ff; cursor: pointer; font-weight: 800; font-size: .85rem; }
+    .lobby-color-btn:disabled { opacity: .35; cursor: not-allowed; }
+    .lobby-color-btn.selected { border-color: #ffe45c; background: rgba(255,228,92,.18); }
+    .lobby-color-btn.yellow { border-color: #ffd700; color: #ffd700; }
+    .lobby-color-btn.red { border-color: #ff5757; color: #ff5757; }
+    .lobby-color-btn.green { border-color: #32cd72; color: #32cd72; }
+    .lobby-color-btn.blue { border-color: #6ea0ff; color: #6ea0ff; }
+    .btn.host { background: linear-gradient(135deg, #16b984, #08735f); }
+    .btn.join { background: linear-gradient(135deg, #f6b343, #b56713); }
+    .btn.start { background: linear-gradient(135deg, #7d5cff, #4729b8); }
+    .btn.secondary { background: linear-gradient(135deg, #8b98ad, #4e5b70); }
   </style>
 </head>
 <body>
-  <div class="game-container">
+  <!-- Online lobby screen: host/guest join, colour assignment, start. Shown by default; hidden when the game starts. -->
+  <div id="lobby-screen">
     <nav class="top-nav"><a href="./index.html">← Choose Game</a> · <a href="./normal-chess.html">Normal Chess</a></nav>
     <header class="game-header">
       <h1>The Chess</h1>
+      <div class="team-indicator">4-Player Online · 14x14 board · Team Yellow &amp; Red vs Team Green &amp; Blue</div>
+    </header>
+    <div class="lobby-panel">
+      <h3>Play Online</h3>
+      <div class="lobby-row">
+        <button class="btn host" id="lobby-host-btn" type="button">Host a Game</button>
+        <button class="btn secondary" id="lobby-local-btn" type="button">Play Locally</button>
+      </div>
+    </div>
+    <div class="lobby-panel hidden" id="lobby-host-panel">
+      <h3>Your Room</h3>
+      <div class="lobby-status" id="lobby-host-status">Creating room...</div>
+      <div class="lobby-code-box" id="lobby-room-code">—</div>
+      <button class="btn secondary" id="lobby-copy-btn" type="button">Copy Invite Link</button>
+      <div style="color:#aebce0;font-weight:800">Your colour:</div>
+      <div class="lobby-color-grid" id="lobby-host-color-grid"></div>
+      <div style="color:#aebce0;font-weight:800">Players:</div>
+      <div class="lobby-player-list" id="lobby-host-players"></div>
+      <button class="btn start" id="lobby-start-btn" type="button" disabled>Start Game</button>
+      <div class="lobby-status" id="lobby-start-hint">Waiting for players...</div>
+    </div>
+    <div class="lobby-panel hidden" id="lobby-guest-panel">
+      <h3>Join a Room</h3>
+      <div class="lobby-status" id="lobby-guest-status">Enter a room code below.</div>
+      <div class="lobby-row">
+        <input class="lobby-input" id="lobby-room-code-input" placeholder="Paste room code here" autocomplete="off" />
+        <button class="btn join" id="lobby-join-btn" type="button">Join</button>
+      </div>
+      <div style="color:#aebce0;font-weight:800">Your name:</div>
+      <input class="lobby-input" id="lobby-guest-name" placeholder="Your name" autocomplete="off" />
+      <div style="color:#aebce0;font-weight:800">Preferred colour:</div>
+      <div class="lobby-color-grid" id="lobby-guest-color-grid"></div>
+      <div style="color:#aebce0;font-weight:800">Players:</div>
+      <div class="lobby-player-list" id="lobby-guest-players"></div>
+      <div class="lobby-status" id="lobby-guest-waiting">Waiting for host to start...</div>
+    </div>
+  </div>
+  <div class="game-container hidden" id="four-player-game-screen">
+    <nav class="top-nav"><a href="./index.html">← Choose Game</a> · <a href="./normal-chess.html">Normal Chess</a> · <a href="./four-player.html" id="lobby-back-link">Back to Lobby</a></nav>
+    <header class="game-header">
+      <h1>The Chess</h1>
       <div class="turn-indicator"><span id="current-player-name">Yellow</span>'s Turn <span id="turn-counter">Move: 1</span></div>
-      <div class="team-indicator">Team Yellow & Red vs Team Green & Blue</div>
+      <div class="team-indicator">Team Yellow &amp; Red vs Team Green &amp; Blue</div>
     </header>
     <main class="game-main">
       <div class="board-container">
@@ -523,13 +587,28 @@
     let localRoomState = null;
     let pollTimer = null;
     let pendingGuestMove = false;
+    // ---- ONLINE LOBBY STATE (host is the only authority) ----
+    // lobbyPlayers: { peerId: { name, color, isHost } } — full list, synced to everyone.
+    let lobbyPlayers = {};
+    let lobbyColorTaken = { yellow: false, red: false, green: false, blue: false };
+    let lobbyStarted = false;
+    let lobbyGuestName = '';
+    let lobbyGuestPreferred = null;
+    let lobbyGuestPeerId = null;
+    let lobbyMyPeerId = null;
+    let lobbyHostPeerId = null;
     const PEERJS_CDN = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
     const PEERJS_FALLBACK = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
     const AI_DELAY = 950;
     const PIECE_VALUES = {pawn:100,knight:320,bishop:330,rook:500,queen:900,king:12000};
 
     window._game = game;
-    window.FourHandedChess = { game, Game, render, playSound, serializeGame, applyRemoteState, broadcastState };
+    window.FourHandedChess = { game, Game, render, playSound, serializeGame, applyRemoteState, broadcastState,
+      // Lobby logic exported for Node tests (host-authoritative lobby):
+      lobby: { assignColor, canStartHost, playerListSnapshot, handleHostJoin, handleHostLeave, handleHostStart,
+        handleGuestPlayerList, resetLobbyState, broadcastPlayerList,
+        getState: () => ({ networkRole, lobbyPlayers, lobbyColorTaken, lobbyStarted, hostConnections, roomId }) }
+    };
 
     function zoneClass(r,c){ return isPlayable(r,c)?`core ${(r+c)%2?'light':'dark'}`:'inactive'; }
     function unlockAudio(){
@@ -668,86 +747,6 @@
 
     function stopHttpSync(){if(pollTimer){clearInterval(pollTimer);pollTimer=null;}}
 
-    // ---- ONLINE MODE ----
-    async function startOnlineHost(roomId){
-      roomId=roomId||`thechess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
-      networkRole='host';
-      gameMode='room';
-      await loadPeerJs();
-      roomPeer=new Peer(roomId);
-      roomPeer.on('open',()=>{window.location.search=new URLSearchParams({role:'host',room:roomId}).toString();});
-      roomPeer.on('connection',(conn)=>{
-        hostConnections.push(conn);
-        conn.on('open',()=>{
-          // Assign a color to the connecting guest
-          const available=PLAYERS.filter(c=>!roomColorAssignments[c]);
-          if(available.length===0)return;
-          // Try to use the guest's preferred color first
-          let chosenColor=null;
-          if(available.includes(conn._preferredColor)){
-            chosenColor=conn._preferredColor;
-          } else {
-            chosenColor=available[0];
-          }
-          roomPlayers[conn.peer]=chosenColor;
-          roomColorAssignments[chosenColor]=true;
-          // Send initial state with color assignments
-          conn.send({type:'state',state:serializeGame()});
-          conn.send({type:'color-assignments',players:{...roomPlayers},assignments:{...roomColorAssignments}});
-        });
-        conn.on('data',(msg)=>{
-          if(msg?.type==='request-color'){
-            conn._preferredColor=msg.color;
-            return;
-          }
-          if(msg?.type==='request-state'){
-            conn.send({type:'state',state:serializeGame()});
-            conn.send({type:'color-assignments',players:{...roomPlayers},assignments:{...roomColorAssignments}});
-            return;
-          }
-          if(msg?.type==='move'){
-            const ok=game.move(msg.fr,msg.fc,msg.tr,msg.tc,msg.promo||null);
-            if(ok){render();broadcastState();}
-            else if(conn.open)conn.send({type:'move-rejected',reason:'Not a legal move for the current turn.'});
-          }
-        });
-        conn.on('error',(err)=>{});
-        conn.on('close',()=>{hostConnections=hostConnections.filter(c=>c!==conn);});
-      });
-      roomPeer.on('error',(err)=>{});
-    }
-
-    async function startOnlineGuest(roomId){
-      networkRole='guest';
-      gameMode='room';
-      await loadPeerJs();
-      roomPeer=new Peer();
-      // Read preferred color from URL
-      const urlParams=new URLSearchParams(location.search);
-      const preferredColor=urlParams.get('color');
-      roomPeer.on('open',()=>{
-        roomConn=roomPeer.connect(roomId,{reliable:true});
-        roomConn.on('open',()=>{
-          // Send preferred color to host
-          if(preferredColor){
-            roomConn.send({type:'request-color',color:preferredColor});
-          }
-          roomConn.send({type:'request-state'});
-        });
-        roomConn.on('data',(msg)=>{
-          if(msg?.type==='state')applyRemoteState(msg.state);
-          else if(msg?.type==='move-rejected')document.getElementById('game-status').textContent='Move rejected: '+msg.reason;
-          else if(msg?.type==='color-assignments'){
-            roomPlayers=msg.players||roomPlayers;
-            roomColorAssignments=msg.assignments||roomColorAssignments;
-          }
-        });
-        roomConn.on('error',(err)=>{});
-        roomConn.on('close',()=>{});
-      });
-      roomPeer.on('error',(err)=>{});
-    }
-
     function loadPeerJs(){
       if(window.Peer)return Promise.resolve();
       return new Promise((resolve,reject)=>{
@@ -758,6 +757,305 @@
     }
 
     function toggleSound(){soundEnabled=!soundEnabled;document.getElementById('sound-btn').textContent=soundEnabled?'Sound: On':'Sound: Off';if(soundEnabled){unlockAudio();playSound('move');}}
+
+    // ---- ONLINE LOBBY LOGIC (host-authoritative, testable with fake connections) ----
+
+    // Reset all lobby state (used by tests and on page load).
+    function resetLobbyState() {
+      networkRole = 'offline';
+      lobbyPlayers = {};
+      lobbyColorTaken = { yellow: false, red: false, green: false, blue: false };
+      lobbyStarted = false;
+      lobbyGuestName = '';
+      lobbyGuestPreferred = null;
+      lobbyGuestPeerId = null;
+      lobbyMyPeerId = null;
+      lobbyHostPeerId = null;
+      hostConnections = [];
+      roomConn = null;
+      roomId = '';
+    }
+
+    // Pure helper: assign a colour to a guest. Tries preferred first, then any free.
+    // Returns { color, taken } or null if room is full.
+    function assignColor(preferred, taken, players) {
+      const free = PLAYERS.filter(c => !taken[c]);
+      if (free.length === 0) return null;
+      if (preferred && free.includes(preferred)) return { color: preferred, taken: { ...taken, [preferred]: true } };
+      return { color: free[0], taken: { ...taken, [free[0]]: true } };
+    }
+
+    // Pure helper: check if the host can start (at least 1 guest connected).
+    function canStartHost(players) {
+      return Object.values(players).filter(p => !p.isHost).length >= 1;
+    }
+
+    // Pure helper: build the player list snapshot to broadcast.
+    function playerListSnapshot(players) {
+      const out = {};
+      for (const [id, p] of Object.entries(players)) {
+        out[id] = { name: p.name, color: p.color, isHost: p.isHost };
+      }
+      return out;
+    }
+
+    // Host: broadcast the full player list to every open connection.
+    function broadcastPlayerList() {
+      if (networkRole !== 'host') return;
+      const snapshot = playerListSnapshot(lobbyPlayers);
+      for (const conn of hostConnections.filter(c => c.open)) {
+        try { conn.send({ type: 'player-list', players: snapshot, started: lobbyStarted }); } catch (e) {}
+      }
+    }
+
+    // Host: handle a new connection. Returns the updated lobby state or null if full.
+    function handleHostJoin(conn, name, preferred) {
+      const guestCount = Object.values(lobbyPlayers).filter(p => !p.isHost).length;
+      if (guestCount >= 3) return { error: 'Room is full' };
+      const result = assignColor(preferred, lobbyColorTaken, lobbyPlayers);
+      if (!result) return { error: 'Room is full' };
+      lobbyColorTaken = result.taken;
+      lobbyPlayers[conn.peer] = { name: name || 'Guest', color: result.color, isHost: false };
+      broadcastPlayerList();
+      return { color: result.color };
+    }
+
+    // Host: remove a guest when they disconnect.
+    function handleHostLeave(conn) {
+      const p = lobbyPlayers[conn.peer];
+      if (!p) return;
+      lobbyColorTaken[p.color] = false;
+      delete lobbyPlayers[conn.peer];
+      broadcastPlayerList();
+    }
+
+    // Host: start the game. Only valid if at least 1 guest.
+    function handleHostStart() {
+      if (!canStartHost(lobbyPlayers)) return false;
+      lobbyStarted = true;
+      broadcastPlayerList();
+      return true;
+    }
+
+    // Guest: handle incoming player-list from host.
+    function handleGuestPlayerList(players, started) {
+      lobbyPlayers = players;
+      // Find my color
+      const myEntry = Object.entries(players).find(([id, p]) => p.name === lobbyGuestName || id === lobbyGuestPeerId);
+      if (myEntry) {
+        lobbyGuestPreferred = myEntry[1].color;
+      }
+      if (started) {
+        enterGameScreen();
+      }
+    }
+
+    // Switch the view to the game screen without reloading.
+    function enterGameScreen() {
+      document.getElementById('lobby-screen').classList.add('hidden');
+      document.getElementById('four-player-game-screen').classList.remove('hidden');
+      gameMode = 'room';
+      restartForMode();
+    }
+
+    // Render the host lobby UI.
+    function renderHostLobby() {
+      const playersEl = document.getElementById('lobby-host-players');
+      const startBtn = document.getElementById('lobby-start-btn');
+      const hint = document.getElementById('lobby-start-hint');
+      const codeEl = document.getElementById('lobby-room-code');
+      const statusEl = document.getElementById('lobby-host-status');
+      if (!playersEl) return;
+      codeEl.textContent = roomId;
+      const entries = Object.entries(lobbyPlayers);
+      playersEl.innerHTML = entries.map(([id, p]) =>
+        `<div class="lobby-player-row"><span style="color:${COLORS[p.color]};font-weight:800">${p.color}</span><span>${p.name}${p.isHost ? ' (host)' : ''}</span></div>`
+      ).join('');
+      const guestCount = entries.filter(([, p]) => !p.isHost).length;
+      startBtn.disabled = !canStartHost(lobbyPlayers);
+      hint.textContent = guestCount >= 1
+        ? `${guestCount} guest${guestCount > 1 ? 's' : ''} connected. Ready to start!`
+        : 'Waiting for at least 1 guest...';
+      statusEl.textContent = `Room ${roomId} ready. Share the code!`;
+      // Render host colour buttons
+      const grid = document.getElementById('lobby-host-color-grid');
+      if (grid && !grid.hasChildNodes()) {
+        PLAYERS.forEach(color => {
+          const btn = document.createElement('button');
+          btn.className = `lobby-color-btn ${color}`;
+          btn.textContent = color;
+          if (lobbyColorTaken[color]) { btn.disabled = true; }
+          btn.addEventListener('click', () => {
+            if (lobbyColorTaken[color]) return;
+            // Release previous host colour
+            const hostEntry = Object.entries(lobbyPlayers).find(([, p]) => p.isHost);
+            if (hostEntry) {
+              lobbyColorTaken[hostEntry[1].color] = false;
+              hostEntry[1].color = color;
+              lobbyColorTaken[color] = true;
+            }
+            renderHostLobby();
+            broadcastPlayerList();
+          });
+          grid.appendChild(btn);
+        });
+      }
+    }
+
+    // Render the guest lobby UI.
+    function renderGuestLobby() {
+      const playersEl = document.getElementById('lobby-guest-players');
+      const waitingEl = document.getElementById('lobby-guest-waiting');
+      if (!playersEl) return;
+      const entries = Object.entries(lobbyPlayers);
+      playersEl.innerHTML = entries.map(([id, p]) =>
+        `<div class="lobby-player-row"><span style="color:${COLORS[p.color]};font-weight:800">${p.color}</span><span>${p.name}${p.isHost ? ' (host)' : ''}</span></div>`
+      ).join('');
+      if (lobbyStarted) {
+        waitingEl.textContent = 'Game starting...';
+      } else {
+        waitingEl.textContent = `Waiting for host to start... (${entries.length} player${entries.length !== 1 ? 's' : ''})`;
+      }
+      // Render guest preferred-colour buttons
+      const grid = document.getElementById('lobby-guest-color-grid');
+      if (grid && !grid.hasChildNodes()) {
+        PLAYERS.forEach(color => {
+          const btn = document.createElement('button');
+          btn.className = `lobby-color-btn ${color}`;
+          btn.textContent = color;
+          btn.addEventListener('click', () => {
+            lobbyGuestPreferred = color;
+            grid.querySelectorAll('.lobby-color-btn').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            // Send preference to host
+            if (roomConn && roomConn.open) {
+              roomConn.send({ type: 'request-color', color });
+            }
+          });
+          grid.appendChild(btn);
+        });
+      }
+    }
+
+    // Host: set up the lobby room.
+    async function lobbyHost() {
+      await loadPeerJs();
+      const code = `thechess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      resetLobbyState();
+      roomId = code;
+      networkRole = 'host';
+      lobbyMyPeerId = code;
+      // The host is a player too; they pick their colour from the UI.
+      lobbyPlayers = {};
+      document.getElementById('lobby-host-panel').classList.remove('hidden');
+      document.getElementById('lobby-start-btn').disabled = true;
+      renderHostLobby();
+      roomPeer = new Peer(code);
+      roomPeer.on('open', () => {
+        // Room is live. No navigation — just update the UI.
+        document.getElementById('lobby-host-status').textContent = `Room ${code} is live. Share the code!`;
+      });
+      roomPeer.on('connection', (conn) => {
+        hostConnections.push(conn);
+        conn.on('open', () => {
+          // Guest connected. Wait for their join message with name.
+          conn.send({ type: 'welcome', room: code });
+        });
+        conn.on('data', (msg) => {
+          if (msg && msg.type === 'join') {
+            const result = handleHostJoin(conn, msg.name, msg.preferred);
+            if (result.error) {
+              try { conn.send({ type: 'error', reason: result.error }); } catch (e) {}
+              return;
+            }
+            // Confirm colour to guest
+            try { conn.send({ type: 'color-assigned', color: result.color }); } catch (e) {}
+          }
+          if (msg && msg.type === 'request-color') {
+            // Guest wants a different colour — reassign only if the requested
+            // colour is actually free (host is the sole authority; a duplicate
+            // request for an already-taken colour is refused).
+            const existing = lobbyPlayers[conn.peer];
+            if (existing) {
+              if (msg.color === existing.color) return; // no-op
+              if (lobbyColorTaken[msg.color]) {
+                try { conn.send({ type: 'color-assigned', color: existing.color }); } catch (e) {}
+                return;
+              }
+              lobbyColorTaken[existing.color] = false;
+              existing.color = msg.color;
+              lobbyColorTaken[msg.color] = true;
+              try { conn.send({ type: 'color-assigned', color: msg.color }); } catch (e) {}
+              broadcastPlayerList();
+            }
+          }
+          if (msg && msg.type === 'request-state') {
+            try { conn.send({ type: 'state', state: serializeGame() }); } catch (e) {}
+          }
+          if (msg && msg.type === 'move') {
+            const ok = game.move(msg.fr, msg.fc, msg.tr, msg.tc, msg.promo || null);
+            if (ok) { render(); broadcastState(); }
+            else if (conn.open) conn.send({ type: 'move-rejected', reason: 'Not a legal move for the current turn.' });
+          }
+        });
+        conn.on('close', () => {
+          hostConnections = hostConnections.filter(c => c !== conn);
+          handleHostLeave(conn);
+        });
+        conn.on('error', () => {});
+      });
+      roomPeer.on('error', (err) => {
+        document.getElementById('lobby-host-status').textContent = 'Error: ' + (err.message || err.type || 'PeerJS error');
+      });
+    }
+
+    // Guest: join a room by code.
+    async function lobbyJoin(code, name, preferred) {
+      await loadPeerJs();
+      networkRole = 'guest';
+      lobbyGuestName = name || 'Guest';
+      lobbyGuestPreferred = preferred || null;
+      lobbyStarted = false;
+      document.getElementById('lobby-guest-panel').classList.remove('hidden');
+      document.getElementById('lobby-guest-status').textContent = 'Connecting to room...';
+      roomPeer = new Peer();
+      roomPeer.on('open', () => {
+        lobbyGuestPeerId = roomPeer.id;
+        lobbyHostPeerId = code;
+        roomConn = roomPeer.connect(code, { reliable: true });
+        roomConn.on('open', () => {
+          // Send join with name and preferred colour
+          roomConn.send({ type: 'join', name: lobbyGuestName, preferred: lobbyGuestPreferred });
+          roomConn.send({ type: 'request-state' });
+          document.getElementById('lobby-guest-status').textContent = 'Connected! Waiting for host to assign a colour.';
+        });
+        roomConn.on('data', (msg) => {
+          if (msg && msg.type === 'color-assigned') {
+            lobbyGuestPreferred = msg.color;
+            document.getElementById('lobby-guest-status').textContent = `You are ${msg.color}. Waiting for host to start...`;
+            renderGuestLobby();
+          }
+          if (msg && msg.type === 'player-list') {
+            handleGuestPlayerList(msg.players, msg.started);
+            renderGuestLobby();
+          }
+          if (msg && msg.type === 'state') applyRemoteState(msg.state);
+          if (msg && msg.type === 'move-rejected') {
+            document.getElementById('game-status').textContent = 'Move rejected: ' + msg.reason;
+          }
+          if (msg && msg.type === 'error') {
+            document.getElementById('lobby-guest-status').textContent = 'Error: ' + msg.reason;
+          }
+        });
+        roomConn.on('close', () => {
+          document.getElementById('lobby-guest-status').textContent = 'Disconnected from host.';
+        });
+        roomConn.on('error', () => {});
+      });
+      roomPeer.on('error', (err) => {
+        document.getElementById('lobby-guest-status').textContent = 'Error: ' + (err.message || err.type || 'PeerJS error');
+      });
+    }
     function updateFullscreenButton(){const btn=document.getElementById('fullscreen-btn');const active=!!document.fullscreenElement;btn.textContent=active?'\u00D7':'\u2636';btn.title=active?'Exit fullscreen':'Open fullscreen';}
     async function toggleFullscreen(){const container=document.querySelector('.board-container');try{if(document.fullscreenElement)await document.exitFullscreen();else await container.requestFullscreen();}catch(err){}updateFullscreenButton();}
 
@@ -767,15 +1065,65 @@
     const role=params.get('role');
     const room=params.get('room');
 
-    if(mode==='single'){gameMode='single';humanPlayer='yellow';restartForMode();}
-    else if(mode==='local'){gameMode='local';restartForMode();}
-    else if(mode==='online'&&role==='host'&&room){gameMode='room';startOnlineHost(room);}
-    else if(role==='host'&&room){gameMode='room';startOnlineHost(room);}
-    else if(mode==='online'&&role==='guest'&&room){gameMode='room';startOnlineGuest(room);}
-    else if(role==='guest'&&room){gameMode='room';startOnlineGuest(room);}
-    else{gameMode='local';restartForMode();}
+    // Legacy URL support: if the page was opened with ?mode=..., honour it directly.
+    if(mode==='single'){showGameScreen();gameMode='single';humanPlayer='yellow';restartForMode();}
+    else if(mode==='local'){showGameScreen();gameMode='local';restartForMode();}
+    else{
+      // Default: show the lobby screen.
+      document.getElementById('lobby-screen').classList.remove('hidden');
+      document.getElementById('four-player-game-screen').classList.add('hidden');
+    }
+
+    function showGameScreen(){
+      document.getElementById('lobby-screen').classList.add('hidden');
+      document.getElementById('four-player-game-screen').classList.remove('hidden');
+    }
 
     render();
+
+    // Lobby button wiring.
+    document.getElementById('lobby-host-btn').addEventListener('click',()=>{unlockAudio();lobbyHost();});
+    document.getElementById('lobby-local-btn').addEventListener('click',()=>{unlockAudio();showGameScreen();gameMode='local';restartForMode();});
+    document.getElementById('lobby-start-btn').addEventListener('click',()=>{
+      if(handleHostStart()){showGameScreen();restartForMode();}
+    });
+    document.getElementById('lobby-copy-btn').addEventListener('click',()=>{
+      if(!roomId)return;
+      const url=location.href.split('?')[0]+'?room='+roomId;
+      navigator.clipboard?.writeText(url).then(()=>{
+        document.getElementById('lobby-copy-btn').textContent='Copied!';
+        setTimeout(()=>{document.getElementById('lobby-copy-btn').textContent='Copy Invite Link';},2000);
+      });
+    });
+    document.getElementById('lobby-join-btn').addEventListener('click',()=>{
+      const code=document.getElementById('lobby-room-code-input').value.trim();
+      const name=document.getElementById('lobby-guest-name').value.trim();
+      if(!code){document.getElementById('lobby-guest-status').textContent='Please enter a room code.';return;}
+      lobbyJoin(code,name,lobbyGuestPreferred);
+    });
+    // Render guest colour preference buttons once on load.
+    (function initGuestColorGrid(){
+      const grid=document.getElementById('lobby-guest-color-grid');
+      if(!grid)return;
+      PLAYERS.forEach(color=>{
+        const btn=document.createElement('button');
+        btn.className=`lobby-color-btn ${color}`;
+        btn.textContent=color;
+        btn.addEventListener('click',()=>{
+          lobbyGuestPreferred=color;
+          grid.querySelectorAll('.lobby-color-btn').forEach(b=>b.classList.remove('selected'));
+          btn.classList.add('selected');
+          if(roomConn&&roomConn.open)roomConn.send({type:'request-color',color});
+        });
+        grid.appendChild(btn);
+      });
+    })();
+    // If the URL has a ?room= param, pre-fill the join input and show the guest panel.
+    if(room){
+      document.getElementById('lobby-guest-panel').classList.remove('hidden');
+      document.getElementById('lobby-room-code-input').value=room;
+      document.getElementById('lobby-guest-status').textContent='Code pasted! Click Join to connect.';
+    }
 
     document.getElementById('new-game-btn').addEventListener('click',()=>{unlockAudio();restartForMode();});
     document.getElementById('sound-btn').addEventListener('click',toggleSound);
