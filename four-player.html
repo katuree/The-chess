@@ -212,6 +212,7 @@
       <h3>Play Online</h3>
       <div class="lobby-row">
         <button class="btn host" id="lobby-host-btn" type="button">Host a Game</button>
+        <button class="btn join" id="lobby-join-open-btn" type="button">Join a Game</button>
         <button class="btn secondary" id="lobby-local-btn" type="button">Play Locally</button>
       </div>
     </div>
@@ -868,34 +869,47 @@
       if (!playersEl) return;
       codeEl.textContent = roomId;
       const entries = Object.entries(lobbyPlayers);
-      playersEl.innerHTML = entries.map(([id, p]) =>
-        `<div class="lobby-player-row"><span style="color:${COLORS[p.color]};font-weight:800">${p.color}</span><span>${p.name}${p.isHost ? ' (host)' : ''}</span></div>`
-      ).join('');
+      playersEl.innerHTML = '';
+      for (const [id, p] of entries) {
+        const row = document.createElement('div');
+        row.className = 'lobby-player-row';
+        const colorSpan = document.createElement('span');
+        colorSpan.style.color = COLORS[p.color];
+        colorSpan.style.fontWeight = '800';
+        colorSpan.textContent = p.color;
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = p.name + (p.isHost ? ' (host)' : '');
+        row.appendChild(colorSpan);
+        row.appendChild(nameSpan);
+        playersEl.appendChild(row);
+      }
       const guestCount = entries.filter(([, p]) => !p.isHost).length;
       startBtn.disabled = !canStartHost(lobbyPlayers);
       hint.textContent = guestCount >= 1
         ? `${guestCount} guest${guestCount > 1 ? 's' : ''} connected. Ready to start!`
         : 'Waiting for at least 1 guest...';
       statusEl.textContent = `Room ${roomId} ready. Share the code!`;
-      // Render host colour buttons
+      // Render host colour buttons (rebuilt every call so selected/taken state stays correct)
       const grid = document.getElementById('lobby-host-color-grid');
-      if (grid && !grid.hasChildNodes()) {
+      if (grid) {
+        grid.innerHTML = '';
+        const hostColor = Object.values(lobbyPlayers).find(p => p.isHost)?.color;
         PLAYERS.forEach(color => {
           const btn = document.createElement('button');
-          btn.className = `lobby-color-btn ${color}`;
+          btn.className = `lobby-color-btn ${color}${color === hostColor ? ' selected' : ''}`;
           btn.textContent = color;
-          if (lobbyColorTaken[color]) { btn.disabled = true; }
+          if (lobbyColorTaken[color] && color !== hostColor) { btn.disabled = true; }
           btn.addEventListener('click', () => {
-            if (lobbyColorTaken[color]) return;
-            // Release previous host colour
+            if (lobbyColorTaken[color] && color !== hostColor) return;
+            // Release the host's current colour and switch to the new one.
             const hostEntry = Object.entries(lobbyPlayers).find(([, p]) => p.isHost);
             if (hostEntry) {
               lobbyColorTaken[hostEntry[1].color] = false;
               hostEntry[1].color = color;
               lobbyColorTaken[color] = true;
+              renderHostLobby();
+              broadcastPlayerList();
             }
-            renderHostLobby();
-            broadcastPlayerList();
           });
           grid.appendChild(btn);
         });
@@ -908,9 +922,20 @@
       const waitingEl = document.getElementById('lobby-guest-waiting');
       if (!playersEl) return;
       const entries = Object.entries(lobbyPlayers);
-      playersEl.innerHTML = entries.map(([id, p]) =>
-        `<div class="lobby-player-row"><span style="color:${COLORS[p.color]};font-weight:800">${p.color}</span><span>${p.name}${p.isHost ? ' (host)' : ''}</span></div>`
-      ).join('');
+      playersEl.innerHTML = '';
+      for (const [id, p] of entries) {
+        const row = document.createElement('div');
+        row.className = 'lobby-player-row';
+        const colorSpan = document.createElement('span');
+        colorSpan.style.color = COLORS[p.color];
+        colorSpan.style.fontWeight = '800';
+        colorSpan.textContent = p.color;
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = p.name + (p.isHost ? ' (host)' : '');
+        row.appendChild(colorSpan);
+        row.appendChild(nameSpan);
+        playersEl.appendChild(row);
+      }
       if (lobbyStarted) {
         waitingEl.textContent = 'Game starting...';
       } else {
@@ -947,6 +972,9 @@
       lobbyMyPeerId = code;
       // The host is a player too; they pick their colour from the UI.
       lobbyPlayers = {};
+      // Register the host with the first colour (yellow) so guests can't take it.
+      lobbyPlayers[code] = { name: 'Host', color: 'yellow', isHost: true };
+      lobbyColorTaken['yellow'] = true;
       document.getElementById('lobby-host-panel').classList.remove('hidden');
       document.getElementById('lobby-start-btn').disabled = true;
       renderHostLobby();
@@ -1094,6 +1122,11 @@
         document.getElementById('lobby-copy-btn').textContent='Copied!';
         setTimeout(()=>{document.getElementById('lobby-copy-btn').textContent='Copy Invite Link';},2000);
       });
+    });
+    document.getElementById('lobby-join-open-btn').addEventListener('click',()=>{
+      // Open the guest panel without needing a ?room= URL param.
+      document.getElementById('lobby-guest-panel').classList.remove('hidden');
+      document.getElementById('lobby-guest-status').textContent='Enter a room code below.';
     });
     document.getElementById('lobby-join-btn').addEventListener('click',()=>{
       const code=document.getElementById('lobby-room-code-input').value.trim();
