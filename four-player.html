@@ -306,7 +306,18 @@
         const p=this.piece(fr,fc);if(!p)return true;const saved=this.cloneBoard();
         const castle=this.castleInfo(fr,fc,tr,tc);
         if(castle){this.set(fr,fc,null);this.set(tr,tc,null);this.set(castle.kingTo[0],castle.kingTo[1],{...castle.king,moved:true});this.set(castle.rookTo[0],castle.rookTo[1],{...castle.rook,moved:true});}
-        else{this.set(tr,tc,{...p,moved:true});this.set(fr,fc,null);}
+        else{
+          this.set(tr,tc,{...p,moved:true});this.set(fr,fc,null);
+          // En passant: if this move captures en passant, also remove the enemy pawn at lm.to.
+          if(p.type==='pawn'&&this.lastPawnMove&&this.lastPawnMove.type==='pawn'){
+            const lm=this.lastPawnMove;
+            const skipped=[(lm.from[0]+lm.to[0])>>1,(lm.from[1]+lm.to[1])>>1];
+            if(tr===skipped[0]&&tc===skipped[1]){
+              const victim=this.piece(lm.to[0],lm.to[1]);
+              if(victim&&victim.type==='pawn'&&this.enemy(p.player,victim.player))this.set(lm.to[0],lm.to[1],null);
+            }
+          }
+        }
         const bad=this.inCheck(p.player);this.restoreBoard(saved);return bad;
       }
       legalMovesFor(player){
@@ -386,8 +397,22 @@
           if(this.inBounds(fr,fc)&&!this.piece(fr,fc)){out.push([fr,fc]);const rr=r+dr*2,cc=c+dc*2;if((dc===0?r===START[p.player]:c===START[p.player])&&this.inBounds(rr,cc)&&!this.piece(rr,cc))out.push([rr,cc]);}
           if(this.lastPawnMove&&this.lastPawnMove.type==='pawn'){
             const lm=this.lastPawnMove;
-            if(dc===0){const epR=lm.to[0],epC=lm.to[1];if(r===lm.to[0]&&Math.abs(c-lm.to[1])===1&&Math.abs(lm.from[0]-lm.to[0])===2){const epPiece=this.piece(epR,epC);if(epPiece&&epPiece.player!==p.player&&epPiece.type==='pawn')out.push([epR,epC]);}}
-            else{const epR=lm.to[0],epC=lm.to[1];if(c===lm.to[1]&&Math.abs(r-lm.to[0])===1&&Math.abs(lm.from[1]-lm.to[1])===2){const epPiece=this.piece(epR,epC);if(epPiece&&epPiece.player!==p.player&&epPiece.type==='pawn')out.push([epR,epC]);}}
+            // En passant: the enemy pawn double-moved from lm.from to lm.to, skipping the midpoint.
+            // The capturing pawn must move DIAGONALLY to the skipped square and remove the enemy pawn at lm.to.
+            const skipped=[(lm.from[0]+lm.to[0])>>1,(lm.from[1]+lm.to[1])>>1];
+            const epPiece=this.piece(lm.to[0],lm.to[1]);
+            const verticalMover=Math.abs(lm.from[0]-lm.to[0])===2;
+            if(epPiece&&this.enemy(p.player,epPiece.player)&&epPiece.type==='pawn'&&!this.eliminated.has(epPiece.player)){
+              // The capturing pawn must sit beside the landing square (standard en passant position)
+              // and the skipped square must be reachable as a forward diagonal for this pawn.
+              const besideLanding=verticalMover
+                ?(r===lm.to[0]&&Math.abs(c-lm.to[1])===1)
+                :(c===lm.to[1]&&Math.abs(r-lm.to[0])===1);
+              const reachableDiagonal=dc===0
+                ?(skipped[0]===r+dr&&Math.abs(skipped[1]-c)===1)
+                :(skipped[1]===c+dc&&Math.abs(skipped[0]-r)===1);
+              if(besideLanding&&reachableDiagonal&&this.inBounds(skipped[0],skipped[1])&&!this.piece(skipped[0],skipped[1]))out.push(skipped);
+            }
           }
           if(dc===0){for(const x of[-1,1]){const tr=r+dr,tc=c+x;const t=this.piece(tr,tc);if(t&&this.enemy(p.player,t.player))out.push([tr,tc]);}}
           else{for(const x of[-1,1]){const tr=r+x,tc=c+dc;const t=this.piece(tr,tc);if(t&&this.enemy(p.player,t.player))out.push([tr,tc]);}}
@@ -407,21 +432,43 @@
           this.lastMove={from:[fr,fc],to:castle.kingTo};this.advanceTurn();this.moveCount++;this.updateCheckState();playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':'move');return true;
         }
         if(!this.moves(fr,fc).some(([r,c])=>r===tr&&c===tc))return false;
+        // En passant: the target square is the skipped square (empty); the captured pawn
+        // sits at lastPawnMove.to and must be removed along with the move.
+        let epCaptured=null,epSquare=null;
         const captured=this.piece(tr,tc);
+        if(p.type==='pawn'&&!captured&&this.lastPawnMove&&this.lastPawnMove.type==='pawn'){
+          const lm=this.lastPawnMove;
+          const skipped=[(lm.from[0]+lm.to[0])>>1,(lm.from[1]+lm.to[1])>>1];
+          if(tr===skipped[0]&&tc===skipped[1]){
+            const victim=this.piece(lm.to[0],lm.to[1]);
+            if(victim&&victim.type==='pawn'&&this.enemy(p.player,victim.player)){epCaptured=victim;epSquare=[lm.to[0],lm.to[1]];}
+          }
+        }
         const travel=(p.type==='pawn'?(p.travel||0)+1:(p.travel||0));
         if(p.type==='pawn'&&travel<=2)this.lastPawnMove={type:'pawn',from:[fr,fc],to:[tr,tc]};
         else if(p.type!=='pawn')this.lastPawnMove=null;
         const needsPromotion=p.type==='pawn'&&travel>=6&&!promo;
         if(needsPromotion){this.pendingPromotion={fr,fc,tr,tc,travel};return'promotion';}
         const moved={...p,type:promo||p.type,moved:true};if(p.type==='pawn')moved.travel=travel;
-        this.set(tr,tc,moved);this.set(fr,fc,null);if(captured)this.captured.push(captured);
-        this.log.push({player:p.player,text:this.notation(p,fr,fc,tr,tc,captured,promo),from:[fr,fc],to:[tr,tc],captured,promo,before:{...p},after:{...moved},eliminatedBefore});
-        this.lastMove={from:[fr,fc],to:[tr,tc]};this.advanceTurn();this.moveCount++;this.pendingPromotion=null;this.updateCheckState();playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':captured?'capture':'move');return true;
+        this.set(tr,tc,moved);this.set(fr,fc,null);
+        if(epCaptured)this.set(...epSquare,null);
+        if(captured)this.captured.push(captured);
+        if(epCaptured)this.captured.push(epCaptured);
+        this.log.push({player:p.player,text:this.notation(p,fr,fc,tr,tc,captured||epCaptured,promo),from:[fr,fc],to:[tr,tc],captured:captured||epCaptured,epCaptured,epSquare,promo,before:{...p},after:{...moved},eliminatedBefore});
+        this.lastMove={from:[fr,fc],to:[tr,tc]};this.advanceTurn();this.moveCount++;this.pendingPromotion=null;this.updateCheckState();playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':captured||epCaptured?'capture':'move');return true;
       }
       undo(){
         const m=this.log.pop();if(!m)return false;
         if(m.castle){this.set(m.from[0],m.from[1],m.kingBefore);this.set(m.rookFrom[0],m.rookFrom[1],m.rookBefore);this.set(m.to[0],m.to[1],null);this.set(m.rookTo[0],m.rookTo[1],null);}
-        else{this.set(m.from[0],m.from[1],m.before||{player:m.player,type:m.promo?'pawn':this.piece(m.to[0],m.to[1]).type});this.set(m.to[0],m.to[1],m.captured||null);if(m.captured)this.captured.pop();}
+        else{
+          this.set(m.from[0],m.from[1],m.before||{player:m.player,type:m.promo?'pawn':this.piece(m.to[0],m.to[1]).type});
+          // For en passant, m.to is the skipped square (empty); the captured pawn goes to epSquare.
+          // For normal captures, m.to holds the captured piece.
+          this.set(m.to[0],m.to[1],m.epCaptured?null:(m.captured||null));
+          if(m.epCaptured&&m.epSquare)this.set(m.epSquare[0],m.epSquare[1],m.epCaptured);
+          if(m.captured)this.captured.pop();
+          if(m.epCaptured)this.captured.pop();
+        }
         this.turn=PLAYERS.indexOf(m.player);this.eliminated=new Set(m.eliminatedBefore||[]);this.moveCount--;this.lastMove=this.log.length?this.log[this.log.length-1]:null;this.gameOver=false;this.winner=null;this.updateCheckState();return true;
       }
     }
