@@ -347,4 +347,40 @@ const P = (player, type) => ({ player, type, moved: false, travel: type === 'paw
     'applyRemoteState-style restore must bring back both EP rights');
 }
 
+// --- C6. The right expires when the double-mover's turn comes round again,
+// even if they then move a DIFFERENT piece. ---
+{
+  const g = freshGame(0);
+  g.board[12][5] = P('yellow', 'pawn');
+  g.board[10][4] = P('blue', 'pawn');
+  g.turn = 0;
+  assert.ok(g.move(12, 5, 10, 5), 'yellow double move must be accepted');
+  assert.ok(g.epRights && g.epRights.yellow, 'yellow EP right recorded');
+  // Other players move (non-pawn pieces, harmless).
+  g.turn = 1; g.board[5][5] = P('red', 'rook');
+  assert.ok(g.move(5, 5, 5, 6), 'red rook move must be accepted');
+  // Just before yellow's turn, the right must still be there.
+  g.turn = 2; g.board[5][8] = P('green', 'rook');
+  assert.ok(g.move(5, 8, 5, 6), 'green rook move must be accepted');
+  g.turn = 3; g.board[6][1] = P('blue', 'rook');
+  assert.ok(g.move(6, 1, 6, 2), 'blue rook move must be accepted');
+  assert.ok(g.epRights && g.epRights.yellow,
+    "yellow EP right must still be there just before yellow's turn");
+  // Now yellow's turn comes round again — yellow moves a DIFFERENT piece (the king).
+  g.turn = 0;
+  assert.ok(g.move(13, 7, 12, 7), 'yellow king move must be accepted');
+  assert.ok(!g.epRights || !g.epRights.yellow,
+    "yellow EP right must expire when yellow's turn comes round again, even after moving a different piece");
+  // No player may then capture that pawn en passant.
+  g.turn = 3;
+  assert.ok(!g.rawMoves(10, 4).some(([r, c]) => r === 11 && c === 5),
+    "no EP capture may be offered after the double-mover's turn has come round again");
+  assert.strictEqual(g.move(10, 4, 11, 5), false,
+    'the EP capture must be refused after expiry');
+  // Undoing yellow's king move must restore the right.
+  assert.ok(g.undo(), "undo of yellow's king move must succeed");
+  assert.ok(g.epRights && g.epRights.yellow,
+    'undo must restore the yellow EP right');
+}
+
 console.log('PASS: round-2 — undo single-pop, one-square no-right, rights survive other players, expire on re-move, removed on capture, undo+serialize restore');

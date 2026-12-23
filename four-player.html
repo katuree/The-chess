@@ -458,14 +458,26 @@
           }
         }
         const travel=(p.type==='pawn'?(p.travel||0)+1:(p.travel||0));
+        // An en passant right expires when the double-mover's turn comes round
+        // again — even if they then move a different piece. Clear the mover's
+        // own right and the mover's stale lastPawnMove before applying this
+        // move's bookkeeping, then re-record only if this move is a two-square
+        // pawn move.
+        delete this.epRights[p.player];
+        // The mover's turn has come round again: any lastPawnMove recorded by
+        // this same player is stale and must be cleared, even if the mover
+        // plays a different piece now.
+        const lm=this.lastPawnMove;
+        const moverOwned=lm&&lm.type==='pawn'&&lm.by===p.player;
+        if(moverOwned)this.lastPawnMove=null;
         // Only a two-square pawn move creates an en passant right, stored per
         // player who double-moved. It stays until that player's turn comes
         // round again (or the pawn moves / is captured). Other players' moves
         // never clear or overwrite it.
         if(p.type==='pawn'){
           const isDouble=Math.abs(tr-fr)===2||Math.abs(tc-fc)===2;
-          if(isDouble&&travel<=2){this.epRights[p.player]={type:'pawn',from:[fr,fc],to:[tr,tc]};this.lastPawnMove={type:'pawn',from:[fr,fc],to:[tr,tc]};}
-          else{delete this.epRights[p.player];this.lastPawnMove=null;}
+          if(isDouble&&travel<=2){this.epRights[p.player]={type:'pawn',from:[fr,fc],to:[tr,tc]};this.lastPawnMove={type:'pawn',by:p.player,from:[fr,fc],to:[tr,tc]};}
+          else{this.lastPawnMove=null;}
         }
         const needsPromotion=p.type==='pawn'&&travel>=6&&!promo;
         if(needsPromotion){this.pendingPromotion={fr,fc,tr,tc,travel};return'promotion';}
