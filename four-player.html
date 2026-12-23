@@ -608,7 +608,18 @@
       // Lobby logic exported for Node tests (host-authoritative lobby):
       lobby: { assignColor, canStartHost, playerListSnapshot, handleHostJoin, handleHostLeave, handleHostStart,
         handleGuestPlayerList, resetLobbyState, broadcastPlayerList,
-        getState: () => ({ networkRole, lobbyPlayers, lobbyColorTaken, lobbyStarted, hostConnections, roomId }) }
+        getState: () => ({ networkRole, lobbyPlayers, lobbyColorTaken, lobbyStarted, hostConnections, roomId }) },
+      // Move-sync logic exported for Node tests:
+      sync: { attemptMove, canControlColor, myColor, isColourControlled,
+        isHostAiTurn, hostAiTurn, scheduleHostAiTurn,
+        setNetworkRole: (r) => { networkRole = r; },
+        setGameMode: (m) => { gameMode = m; },
+        setLobbyPlayers: (p) => { lobbyPlayers = p; },
+        setLobbyMyPeerId: (id) => { lobbyMyPeerId = id; },
+        setLobbyGuestPreferred: (c) => { lobbyGuestPreferred = c; },
+        setRoomConn: (c) => { roomConn = c; },
+        setHostConnections: (c) => { hostConnections = c; }
+      }
     };
 
     function zoneClass(r,c){ return isPlayable(r,c)?`core ${(r+c)%2?'light':'dark'}`:'inactive'; }
@@ -655,7 +666,9 @@
       else if(game.checkmatePlayer){status.textContent=`CHECKMATE! ${cap(game.checkmatePlayer)} disqualified.`;status.classList.add('status-mate');}
       else if(game.checkPlayer){status.textContent=`CHECK! ${cap(game.checkPlayer)} king is under attack.`;status.classList.add('status-check');}
       else status.textContent='Game in progress...';
-      document.getElementById('undo-btn').disabled=game.log.length===0||aiThinking;
+      // Undo/New Game are disabled for guests; online Undo is disabled for the host too.
+      document.getElementById('undo-btn').disabled=game.log.length===0||aiThinking||networkRole!=='offline';
+      document.getElementById('new-game-btn').disabled=networkRole==='guest'||networkRole==='host';
       scheduleAiTurn();
     }
 
@@ -665,16 +678,52 @@
       const p=game.piece(r,c);
       if(game.selected){
         const[sr,sc]=game.selected;
-        if(game.targets.some(([tr,tc])=>tr===r&&tc===c)){
-          const result=game.move(sr,sc,r,c);
-          if(result==='promotion'){showPromotion();game.selected=null;game.targets=[];render();return;}
-          else if(result)broadcastState();
-          game.selected=null;game.targets=[];render();return;
+        if(game.targets.some(([tr,tc])=>r===tr&&c===tc)){
+          attemptMove(sr,sc,r,c);
+          return;
         }
         game.selected=null;game.targets=[];
       }
-      if(p&&p.player===game.current){game.selected=[r,c];game.targets=game.moves(r,c);}
+      // Online: a client may only select its own colour, only on its turn.
+      if(p&&p.player===game.current&&canControlColor(p.player)){game.selected=[r,c];game.targets=game.moves(r,c);}
       render();
+    }
+    // Single move entry point for every client. A guest NEVER touches game.move:
+    // it sends the move to the host and updates its board only from the host's
+    // state. The host (or local/offline play) applies the move and broadcasts.
+    function attemptMove(fr,fc,tr,tc,promo){
+      const p=game.piece(fr,fc);
+      if(!p)return false;
+      if(networkRole!=='offline'){
+        if(p.player!==game.current)return false;
+        if(!canControlColor(p.player))return false;
+      }
+      if(networkRole==='guest'){
+        // Promotion: the guest chooses the piece locally, then sends it.
+        if(p.type==='pawn'&&!game.piece(tr,tc)&&(p.travel||0)+1>=6){
+          game.pendingPromotion={fr,fc,tr,tc,travel:(p.travel||0)+1};
+          showPromotion();game.selected=null;game.targets=[];render();return false;
+        }
+        if(roomConn&&roomConn.open){
+          roomConn.send({type:'move',fr,fc,tr,tc,promo:promo||null});
+          pendingGuestMove=true;
+        }
+        game.selected=null;game.targets=[];render();
+        return false;
+      }
+      // Host or local/offline: apply the move locally, then broadcast.
+      const result=game.move(fr,fc,tr,tc,promo);
+      if(result==='promotion'){showPromotion();game.selected=null;game.targets=[];render();return false;}
+      if(result){game.selected=null;game.targets=[];broadcastState();render();return true;}
+      game.selected=null;game.targets=[];render();return false;
+    }
+    // Which colour does this client control?
+    function myColor(){const me=lobbyPlayers[lobbyMyPeerId];return me?me.color:null;}
+    function isColourControlled(color){return Object.values(lobbyPlayers).some(p=>p.color===color);}
+    function canControlColor(player){
+      if(networkRole==='host')return player===myColor();
+      if(networkRole==='guest')return player===lobbyGuestPreferred;
+      return true;
     }
 
     function showPromotion(){
@@ -682,7 +731,15 @@
       for(const type of['queen','rook','bishop','knight']){
         const el=document.createElement('div');el.className='promotion-choice';
         const piece=document.createElement('span');piece.className=`chess-piece piece-${game.current} piece-${type}`;piece.innerHTML=iconFor(type);el.appendChild(piece);
-        el.onclick=()=>{const p=game.pendingPromotion;game.move(p.fr,p.fc,p.tr,p.tc,type);broadcastState();modal.classList.add('hidden');render();};
+        el.onclick=()=>{
+          const p=game.pendingPromotion;if(!p)return;
+          // Guest: choose the piece, then SEND it to the host. Never apply locally.
+          if(networkRole==='guest'){
+            if(roomConn&&roomConn.open){roomConn.send({type:'move',fr:p.fr,fc:p.fc,tr:p.tr,tc:p.tc,promo:type});pendingGuestMove=true;}
+            game.pendingPromotion=null;modal.classList.add('hidden');render();return;
+          }
+          game.move(p.fr,p.fc,p.tr,p.tc,type);broadcastState();modal.classList.add('hidden');render();
+        };
         box.appendChild(el);
       }
       modal.classList.remove('hidden');
@@ -690,6 +747,24 @@
 
     function isSinglePlayer(){return gameMode==='single';}
     function isAiTurn(){return isSinglePlayer()&&game.current!==humanPlayer&&!game.gameOver&&!game.pendingPromotion&&!game.eliminated.has(game.current);}
+    // Host-only: the computer moves every colour with no human player, on the
+    // host only — including yellow at the start if the host is not yellow.
+    function isHostAiTurn(){
+      if(networkRole!=='host'||gameMode!=='room')return false;
+      if(game.gameOver||game.pendingPromotion)return false;
+      if(game.eliminated.has(game.current))return false;
+      return !isColourControlled(game.current);
+    }
+    function hostAiTurn(){
+      if(!isHostAiTurn()){aiThinking=false;return;}
+      const player=game.current;const move=chooseAiMove(player);aiThinking=false;
+      if(!move){game.updateCheckState();render();broadcastState();return;}
+      game.move(move.from[0],move.from[1],move.to[0],move.to[1],move.promo);
+      render();broadcastState();
+      // Chain: the next seat may also be empty.
+      if(isHostAiTurn())scheduleHostAiTurn();
+    }
+    function scheduleHostAiTurn(){if(isHostAiTurn()&&!aiThinking){aiThinking=true;setTimeout(hostAiTurn,AI_DELAY);}}
     function chooseAiMove(player){
       const moves=game.legalMovesFor(player);if(!moves.length)return null;
       let bestScore=-Infinity,best=[];
@@ -712,8 +787,8 @@
       if(!move){game.updateCheckState();render();return;}
       game.move(move.from[0],move.from[1],move.to[0],move.to[1],move.promo);broadcastState();render();
     }
-    function scheduleAiTurn(){if(!isAiTurn()||aiThinking)return;aiThinking=true;setTimeout(performAiTurn,AI_DELAY);}
-    function restartForMode(){aiThinking=false;game.newGame();game.selected=null;game.targets=[];broadcastState();render();}
+    function scheduleAiTurn(){if(!isAiTurn()||aiThinking)return;aiThinking=true;setTimeout(performAiTurn,AI_DELAY);if(networkRole==='host')scheduleHostAiTurn();}
+    function restartForMode(){aiThinking=false;game.newGame();game.selected=null;game.targets=[];broadcastState();render();if(networkRole==='host')scheduleHostAiTurn();}
 
     function serializeGame(){
       return{board:game.board,turn:game.turn,moveCount:game.moveCount,log:game.log,captured:game.captured,
@@ -1021,8 +1096,24 @@
             try { conn.send({ type: 'state', state: serializeGame() }); } catch (e) {}
           }
           if (msg && msg.type === 'move') {
+            // The host is the only authority. Validate against the connection's
+            // ASSIGNED colour (from lobbyPlayers), never a colour sent in the
+            // message: a guest may only move on its own turn.
+            const sender = lobbyPlayers[conn.peer];
+            if (!sender) return;
+            if (sender.color !== game.current) {
+              if (conn.open) conn.send({ type: 'move-rejected', reason: 'Not your turn.' });
+              return;
+            }
             const ok = game.move(msg.fr, msg.fc, msg.tr, msg.tc, msg.promo || null);
-            if (ok) { render(); broadcastState(); }
+            if (ok === 'promotion') {
+              // Host promotes on the guest's behalf only if a promo was included;
+              // otherwise the guest's choice was not sent, so reject.
+              if (msg.promo) { render(); broadcastState(); }
+              else if (conn.open) conn.send({ type: 'move-rejected', reason: 'Promotion piece not specified.' });
+              return;
+            }
+            if (ok) { render(); broadcastState(); scheduleHostAiTurn(); }
             else if (conn.open) conn.send({ type: 'move-rejected', reason: 'Not a legal move for the current turn.' });
           }
         });
@@ -1165,7 +1256,7 @@
     document.getElementById('fullscreen-btn').addEventListener('click',toggleFullscreen);
     document.addEventListener('fullscreenchange',updateFullscreenButton);
     document.getElementById('undo-btn').addEventListener('click',()=>{aiThinking=false;game.undo();render();});
-    document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='u'&&!aiThinking){game.undo();render();}if(e.key==='Escape'){game.selected=null;game.targets=[];document.getElementById('promotion-modal').classList.add('hidden');render();}});
+    document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='u'&&!aiThinking&&networkRole==='offline'){game.undo();render();}if(e.key==='Escape'){game.selected=null;game.targets=[];document.getElementById('promotion-modal').classList.add('hidden');render();}});
   })();
   </script>
 </body>
