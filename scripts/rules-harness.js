@@ -63,7 +63,7 @@ function gameWith(squares, opts = {}) {
   }
   if (opts.turn !== undefined) g.turn = opts.turn;
   if (opts.eliminated) g.eliminated = new Set(opts.eliminated);
-  if (opts.lastPawnMove) g.lastPawnMove = opts.lastPawnMove;
+  if (opts.epRights) g.epRights = JSON.parse(JSON.stringify(opts.epRights));
   return g;
 }
 

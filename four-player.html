@@ -248,7 +248,7 @@
       constructor(){ this.newGame(); }
       newGame(){
         this.board=Array.from({length:14},()=>Array(14).fill(null));
-        this.turn=0;this.moveCount=0;this.log=[];this.captured=[];this.lastMove=null;this.lastPawnMove=null;this.epRights={};
+        this.turn=0;this.moveCount=0;this.log=[];this.captured=[];this.lastMove=null;this.epRights={};
         this.selected=null;this.targets=[];this.pendingPromotion=null;this.gameOver=false;this.winner=null;
         this.checkPlayer=null;this.checkmatePlayer=null;this.eliminated=new Set();
         this.setup();
@@ -309,11 +309,10 @@
         else{
           this.set(tr,tc,{...p,moved:true});this.set(fr,fc,null);
           // En passant: if this move captures en passant, also remove the enemy
-          // pawn at the double-move's landing square. Check every EP source
-          // (lastPawnMove and each stored per-player right).
+          // pawn at the double-move's landing square. Check every stored
+          // per-player EP right.
           if(p.type==='pawn'){
             const epSources=[];
-            if(this.lastPawnMove&&this.lastPawnMove.type==='pawn')epSources.push(this.lastPawnMove);
             for(const k of Object.keys(this.epRights||{})){const lm=this.epRights[k];if(lm&&lm.type==='pawn')epSources.push(lm);}
             for(const lm of epSources){
               const skipped=[(lm.from[0]+lm.to[0])>>1,(lm.from[1]+lm.to[1])>>1];
@@ -402,7 +401,6 @@
           const[dr,dc]=DIR[p.player],fr=r+dr,fc=c+dc;
           if(this.inBounds(fr,fc)&&!this.piece(fr,fc)){out.push([fr,fc]);const rr=r+dr*2,cc=c+dc*2;if((dc===0?r===START[p.player]:c===START[p.player])&&this.inBounds(rr,cc)&&!this.piece(rr,cc))out.push([rr,cc]);}
           const epSources=[];
-          if(this.lastPawnMove&&this.lastPawnMove.type==='pawn')epSources.push(this.lastPawnMove);
           for(const k of Object.keys(this.epRights||{})){const lm=this.epRights[k];if(lm&&lm.type==='pawn')epSources.push(lm);}
           for(const lm of epSources){
             // En passant: the enemy pawn double-moved from lm.from to lm.to, skipping the midpoint.
@@ -435,6 +433,9 @@
         const epRightsBefore=JSON.parse(JSON.stringify(this.epRights||{}));
         const castle=this.castleInfo(fr,fc,tr,tc);
         if(castle){
+          // Castling is the mover's turn coming round again: the mover's en
+          // passant right must expire, exactly like any other move.
+          delete this.epRights[p.player];
           const king={...castle.king,moved:true},rook={...castle.rook,moved:true};
           this.set(fr,fc,null);this.set(tr,tc,null);this.set(castle.kingTo[0],castle.kingTo[1],king);this.set(castle.rookTo[0],castle.rookTo[1],rook);
           this.log.push({player:p.player,text:'O-O',from:[fr,fc],to:castle.kingTo,rookFrom:[tr,tc],rookTo:castle.rookTo,captured:null,promo:null,castle:true,kingBefore:castle.king,rookBefore:castle.rook,eliminatedBefore,epRightsBefore});
@@ -447,7 +448,6 @@
         const captured=this.piece(tr,tc);
         if(p.type==='pawn'&&!captured){
           const epSources=[];
-          if(this.lastPawnMove&&this.lastPawnMove.type==='pawn')epSources.push(this.lastPawnMove);
           for(const k of Object.keys(this.epRights||{})){const lm=this.epRights[k];if(lm&&lm.type==='pawn')epSources.push(lm);}
           for(const lm of epSources){
             const skipped=[(lm.from[0]+lm.to[0])>>1,(lm.from[1]+lm.to[1])>>1];
@@ -460,24 +460,16 @@
         const travel=(p.type==='pawn'?(p.travel||0)+1:(p.travel||0));
         // An en passant right expires when the double-mover's turn comes round
         // again — even if they then move a different piece. Clear the mover's
-        // own right and the mover's stale lastPawnMove before applying this
-        // move's bookkeeping, then re-record only if this move is a two-square
-        // pawn move.
+        // own right before applying this move's bookkeeping, then re-record
+        // only if this move is a two-square pawn move.
         delete this.epRights[p.player];
-        // The mover's turn has come round again: any lastPawnMove recorded by
-        // this same player is stale and must be cleared, even if the mover
-        // plays a different piece now.
-        const lm=this.lastPawnMove;
-        const moverOwned=lm&&lm.type==='pawn'&&lm.by===p.player;
-        if(moverOwned)this.lastPawnMove=null;
         // Only a two-square pawn move creates an en passant right, stored per
         // player who double-moved. It stays until that player's turn comes
         // round again (or the pawn moves / is captured). Other players' moves
         // never clear or overwrite it.
         if(p.type==='pawn'){
           const isDouble=Math.abs(tr-fr)===2||Math.abs(tc-fc)===2;
-          if(isDouble&&travel<=2){this.epRights[p.player]={type:'pawn',from:[fr,fc],to:[tr,tc]};this.lastPawnMove={type:'pawn',by:p.player,from:[fr,fc],to:[tr,tc]};}
-          else{this.lastPawnMove=null;}
+          if(isDouble&&travel<=2){this.epRights[p.player]={type:'pawn',from:[fr,fc],to:[tr,tc]};}
         }
         const needsPromotion=p.type==='pawn'&&travel>=6&&!promo;
         if(needsPromotion){this.pendingPromotion={fr,fc,tr,tc,travel};return'promotion';}
@@ -647,7 +639,7 @@
       return{board:game.board,turn:game.turn,moveCount:game.moveCount,log:game.log,captured:game.captured,
         lastMove:game.lastMove,pendingPromotion:null,gameOver:game.gameOver,winner:game.winner,
         checkPlayer:game.checkPlayer,checkmatePlayer:game.checkmatePlayer,eliminated:[...game.eliminated],
-        lastPawnMove:game.lastPawnMove,epRights:game.epRights};
+        epRights:game.epRights};
     }
 
     function applyRemoteState(state){
@@ -658,7 +650,7 @@
       game.captured=state.captured||[];game.lastMove=state.lastMove||null;game.pendingPromotion=null;
       game.gameOver=!!state.gameOver;game.winner=state.winner||null;game.checkPlayer=state.checkPlayer||null;
       game.checkmatePlayer=state.checkmatePlayer||null;game.eliminated=new Set(state.eliminated||[]);
-      game.lastPawnMove=state.lastPawnMove||null;game.epRights=state.epRights||{};game.selected=null;game.targets=[];aiThinking=false;
+      game.epRights=state.epRights||{};game.selected=null;game.targets=[];aiThinking=false;
       render();
       if(networkRole==='guest'&&pendingGuestMove&&state.moveCount===prevMc&&prevMc>0){
         game.board=prevBoard;game.turn=prevTurn;pendingGuestMove=false;render();

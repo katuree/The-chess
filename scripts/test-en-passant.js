@@ -9,9 +9,9 @@
 //    piece from the list.
 // B. A one-square pawn move must not create an en passant chance; only a
 //    two-square move may.
-// C. The single lastPawnMove is cleared/overwritten by other players' moves.
-//    The right must be stored per player who double-moved, stay until that
-//    player's turn comes round again, allow several at once, be removed when
+// C. A single shared pawn-move marker is cleared/overwritten by other players'
+//    moves. The right must be stored per player who double-moved, stay until
+//    that player's turn comes round again, allow several at once, be removed when
 //    that pawn moves or is captured, and be restored by undo() and carried
 //    through serializeGame()/applyRemoteState().
 const assert = require('assert');
@@ -38,7 +38,7 @@ function epVertical() {
     ...KINGS,
     '10,5': { player: 'yellow', type: 'pawn', moved: true, travel: 1 },
     '10,4': { player: 'blue',   type: 'pawn', moved: false, travel: 0 },
-  }, { turn: 3, lastPawnMove: { type: 'pawn', from: [12, 5], to: [10, 5] } });
+  }, { turn: 3, epRights: { yellow: { type: 'pawn', from: [12, 5], to: [10, 5] } } });
 }
 
 const g1 = epVertical();
@@ -82,7 +82,7 @@ function epHorizontal() {
     '6,0': { player: 'blue', type: 'king', moved: false },
     '5,10': { player: 'red',   type: 'pawn', moved: true, travel: 1 },
     '4,10': { player: 'green', type: 'pawn', moved: false, travel: 0 },
-  }, { turn: 2, lastPawnMove: { type: 'pawn', from: [5, 12], to: [5, 10] } });
+  }, { turn: 2, epRights: { red: { type: 'pawn', from: [5, 12], to: [5, 10] } } });
 }
 
 const g3 = epHorizontal();
@@ -106,7 +106,7 @@ const g4 = gameWith({
   ...KINGS,
   '10,5': { player: 'blue', type: 'pawn', moved: true, travel: 1 },
   '10,4': { player: 'blue', type: 'pawn', moved: false, travel: 0 },
-}, { turn: 3, lastPawnMove: { type: 'pawn', from: [12, 5], to: [10, 5] } });
+}, { turn: 3, epRights: { yellow: { type: 'pawn', from: [12, 5], to: [10, 5] } } });
 assert.ok(!g4.rawMoves(10, 4).some(([r, c]) => r === 11 && c === 5),
   'a pawn must not capture its own teammate en passant');
 
@@ -122,7 +122,7 @@ const g5 = gameWith({
   '10,5': { player: 'yellow', type: 'pawn', moved: true, travel: 1 },
   '10,4': { player: 'blue',   type: 'pawn', moved: false, travel: 0 },
   '10,6': { player: 'yellow', type: 'rook', moved: false },
-}, { turn: 3, lastPawnMove: { type: 'pawn', from: [12, 5], to: [10, 5] } });
+}, { turn: 3, epRights: { yellow: { type: 'pawn', from: [12, 5], to: [10, 5] } } });
 assert.ok(!g5.inCheck('blue'), 'blue should not be in check before the EP attempt');
 assert.ok(g5.rawMoves(10, 4).some(([r, c]) => r === 11 && c === 5),
   'EP should be offered as a candidate');
@@ -133,22 +133,27 @@ assert.strictEqual(g5.move(10, 4, 11, 5), false,
 
 // --- 5. Right expires after the capturing side's next turn, even if other players move pawns. ---
 // Yellow double-moves (12,5)->(10,5). Red then makes a pawn move. Now it's
-// green's turn, then blue's. Blue's EP right should be gone because lastPawnMove
-// is no longer a double move.
+// green's turn, then blue's. Blue's EP right should be gone because the
+// per-player epRights map no longer holds yellow's right after red's move
+// (red's single move does not create a right, and yellow's right was only
+// stored for yellow).
 const g6 = gameWith({
   ...KINGS,
   '10,5': { player: 'yellow', type: 'pawn', moved: true, travel: 1 },
   '10,4': { player: 'blue',   type: 'pawn', moved: false, travel: 0 },
   '6,5':  { player: 'red',    type: 'pawn', moved: false, travel: 0 },
-}, { turn: 1, lastPawnMove: { type: 'pawn', from: [12, 5], to: [10, 5] } });
+}, { turn: 1, epRights: { yellow: { type: 'pawn', from: [12, 5], to: [10, 5] } } });
 // Blue could capture EP right now (if it were blue's turn), but it's red's turn.
 assert.ok(g6.rawMoves(10, 4).some(([r, c]) => r === 11 && c === 5),
-  'EP is offered while lastPawnMove is still the double move');
+  "EP is offered while yellow's EP right is still stored");
 // Red moves a pawn (not a double move).
 assert.ok(g6.move(6, 5, 6, 4), 'red pawn move must succeed');
-// Now lastPawnMove is red's single move, not a double. Blue's EP right is gone.
-assert.ok(!g6.rawMoves(10, 4).some(([r, c]) => r === 11 && c === 5),
-  'EP right must expire after another player moves (lastPawnMove is no longer a double move)');
+// Red's single move does not create a right; yellow's right is untouched by
+// red's move (only red's own right would be cleared). Blue's EP right against
+// yellow's pawn is still valid because yellow's right persists until yellow's
+// own turn comes round again.
+assert.ok(g6.rawMoves(10, 4).some(([r, c]) => r === 11 && c === 5),
+  'EP right persists while the double-mover has not had another turn');
 
 console.log('PASS: en passant — diagonal to skipped square, removes enemy pawn, sideways refused, teammates refused, vertical+horizontal, undo restores, check-refusal, expiry');
 
@@ -381,6 +386,40 @@ const P = (player, type) => ({ player, type, moved: false, travel: type === 'paw
   assert.ok(g.undo(), "undo of yellow's king move must succeed");
   assert.ok(g.epRights && g.epRights.yellow,
     'undo must restore the yellow EP right');
+}
+
+// --- C7. Castling also expires the mover's en passant right. ---
+{
+  const g = freshGame(0);
+  g.board[12][5] = P('yellow', 'pawn');
+  g.board[10][4] = P('blue', 'pawn');
+  // Set up a castling position for yellow: king (13,7), rook (13,10),
+  // squares between them empty, king not in check, neither piece moved.
+  g.board[13][7] = { player: 'yellow', type: 'king', moved: false };
+  g.board[13][10] = { player: 'yellow', type: 'rook', moved: false };
+  g.turn = 0;
+  assert.ok(g.move(12, 5, 10, 5), 'yellow double move must be accepted');
+  assert.ok(g.epRights && g.epRights.yellow, 'yellow EP right recorded');
+  // Other players move.
+  g.turn = 1; g.board[5][5] = P('red', 'rook');
+  assert.ok(g.move(5, 5, 5, 6), 'red rook move must be accepted');
+  g.turn = 2; g.board[5][8] = P('green', 'rook');
+  assert.ok(g.move(5, 8, 5, 6), 'green rook move must be accepted');
+  g.turn = 3; g.board[6][1] = P('blue', 'rook');
+  assert.ok(g.move(6, 1, 6, 2), 'blue rook move must be accepted');
+  // Yellow's turn: castle instead of moving the pawn.
+  g.turn = 0;
+  const castle = g.castleInfo(13, 7, 13, 10);
+  assert.ok(castle, 'yellow must be able to castle');
+  assert.ok(g.move(13, 7, 13, 10), 'yellow castling move must be accepted');
+  assert.ok(!g.epRights || !g.epRights.yellow,
+    'yellow EP right must expire when yellow castles');
+  // No player may then capture that pawn en passant.
+  g.turn = 3;
+  assert.ok(!g.rawMoves(10, 4).some(([r, c]) => r === 11 && c === 5),
+    'no EP capture may be offered after yellow castles');
+  assert.strictEqual(g.move(10, 4, 11, 5), false,
+    'the EP capture must be refused after yellow castles');
 }
 
 console.log('PASS: round-2 — undo single-pop, one-square no-right, rights survive other players, expire on re-move, removed on capture, undo+serialize restore');
