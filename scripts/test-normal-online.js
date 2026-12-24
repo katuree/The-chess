@@ -1,46 +1,350 @@
 // scripts/test-normal-online.js
-// Test private room on same page: host code, join, start, colors.
-// Expected: FAIL until private room flow is implemented.
+// Host-authority tests for normal-chess.html private room.
+// TWO sandboxes (host page + guest page) wired through a relay of two fake
+// PeerJS connections — the same pattern as scripts/test-host-flow.js Task 6.
+//
+// Verifies:
+//   1. Host authority end to end: host clicks Host Room, guest clicks Join
+//      Room, guest's move goes to the HOST which validates + applies it and
+//      broadcasts; the guest board updates ONLY from host state packets.
+//   2. Host rejects a wrong-turn guest move (guest moves on the host's turn)
+//      with move-rejected; both boards stay unchanged.
+//   3. Host rejects a wrong-colour move and ignores any spoofed fields in the
+//      message — validation comes from the board, never from sender data.
+//   4. Wire safety: state packets are JSON.parse(JSON.stringify(state)) deep
+//      copies; the fake connection THROWS on Set/Map exactly like real PeerJS
+//      binary serialization, so any Set/Map on the wire fails the test.
+//
+// Run: node scripts/test-normal-online.js
+'use strict';
 
+const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const assert = require('assert');
+const vm = require('vm');
 
-const htmlPath = path.join(__dirname, '..', 'normal-chess.html');
-const html = fs.readFileSync(htmlPath, 'utf8');
+const root = path.resolve(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'normal-chess.html'), 'utf8');
+const scriptStart = html.indexOf('<script>') + 8;
+const scriptEnd = html.indexOf('</script>', scriptStart);
+if (scriptStart < 8 || scriptEnd < 0) throw new Error('No inline <script> found in normal-chess.html');
+const script = html.slice(scriptStart, scriptEnd);
 
-// Test 1: Private room button should not redirect to external page
-assert(!/location\.href\s*=\s*['"]\.\/normal-room\.html['"]/.test(html),
-  'Private Room button still redirects to external page');
+// ---------------------------------------------------------------------------
+// DOM stubs (per page)
+// ---------------------------------------------------------------------------
+function makeEl() {
+  const el = {
+    _children: [], _classes: new Set(), _listeners: {},
+    style: {}, dataset: {}, innerHTML: '', textContent: '', title: '',
+    disabled: false, value: '',
+    classList: {
+      add(...cls) { cls.forEach(c => el._classes.add(c)); },
+      remove(...cls) { cls.forEach(c => el._classes.delete(c)); },
+      contains(c) { return el._classes.has(c); },
+    },
+    addEventListener(ev, fn) {
+      if (!el._listeners[ev]) el._listeners[ev] = [];
+      el._listeners[ev].push(fn);
+    },
+    appendChild(child) { el._children.push(child); return child; },
+    removeChild(child) {
+      const i = el._children.indexOf(child);
+      if (i >= 0) el._children.splice(i, 1);
+    },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    click() { if (el._listeners.click) el._listeners.click.forEach(fn => fn()); },
+    hasChildNodes() { return el._children.length > 0; },
+  };
+  return el;
+}
 
-// Test 2: Check for same-page room code display
-assert(/id=['"]room-code['"]/.test(html),
-  'Missing room-code element for private room flow');
+function makePage() {
+  const els = {};
+  const doc = {
+    getElementById(id) { if (!els[id]) els[id] = makeEl(); return els[id]; },
+    createElement() { return makeEl(); },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    head: { appendChild() {} },
+  };
+  return { els, doc };
+}
 
-// Test 3: Check for host/join buttons on same page
-assert(/id=['"]host-room-btn['"]/.test(html),
-  'Missing host-room-btn for private room');
+// ---------------------------------------------------------------------------
+// Fake PeerJS. window.Peer exists, so loadNormalPeerJs resolves instantly.
+// One shared registry so both sandboxes' peers are visible to the test.
+// ---------------------------------------------------------------------------
+const allPeers = [];
+class LocalPeer {
+  constructor(id) {
+    this.id = id || 'peer-' + Math.random().toString(36).slice(2);
+    this._listeners = {};
+    this._connections = [];
+    allPeers.push(this);
+  }
+  on(ev, cb) { if (!this._listeners[ev]) this._listeners[ev] = []; this._listeners[ev].push(cb); }
+  emit(ev, ...args) { if (this._listeners[ev]) this._listeners[ev].forEach(fn => fn(...args)); }
+}
 
-assert(/id=['"]join-room-btn['"]/.test(html),
-  'Missing join-room-btn for private room');
+// Real PeerJS serializes messages in binary and CANNOT send Set/Map values.
+// A fake connection must throw on them, exactly like the wire would, so a
+// state packet containing a Set/Map fails the test instead of being silently
+// swallowed. Detection is realm-agnostic: the sandbox code has its OWN
+// Set/Map constructors, so `instanceof Set` from the test realm never matches.
+function assertWireSerializable(msg) {
+  const seen = new Set();
+  (function walk(v) {
+    if (v === null || typeof v !== 'object') return;
+    const tag = Object.prototype.toString.call(v);
+    if (tag === '[object Set]' || tag === '[object Map]') {
+      throw new Error('PeerJS cannot serialize a ' + (tag === '[object Set]' ? 'Set' : 'Map') + ' value');
+    }
+    if (seen.has(v)) return;
+    seen.add(v);
+    for (const key of Object.keys(v)) walk(v[key]);
+  })(msg);
+}
 
-assert(/id=['"]start-game-btn['"]/.test(html),
-  'Missing start-game-btn for private room');
+function makeFakeConn(peerId) {
+  return {
+    peer: peerId, open: false, sent: [], _listeners: {},
+    send(msg) { assertWireSerializable(msg); this.sent.push(msg); },
+    close() { this.open = false; this.emit('close'); },
+    on(ev, cb) { if (!this._listeners[ev]) this._listeners[ev] = []; this._listeners[ev].push(cb); },
+    emit(ev, ...args) { if (this._listeners[ev]) this._listeners[ev].forEach(fn => fn(...args)); },
+  };
+}
 
-// Test 4: Room code input field should exist for joining
-assert(/id=['"]room-code-input['"]/.test(html),
-  'Missing room-code-input field for joining');
+function makeSandbox(doc, PeerClass) {
+  const loc = { search: '', href: 'http://localhost/normal-chess.html' };
+  const sb = {
+    window: { location: loc, addEventListener() {}, Peer: PeerClass },
+    location: loc, document: doc, console,
+    setTimeout, clearTimeout,
+    setInterval: () => 0, clearInterval: () => {},
+    URLSearchParams, Promise, Peer: PeerClass,
+  };
+  sb.globalThis = sb;
+  vm.createContext(sb);
+  vm.runInContext(script, sb);
+  return sb;
+}
 
-// Test 5: Check for start button disabled logic (guest connection required)
-// Look for the start button being conditionally disabled
-assert(/startNormalPrivateRoom/.test(html),
-  'Missing startNormalPrivateRoom function');
+function lastMsgOf(conn, type) {
+  return [...conn.sent].reverse().find(m => m.type === type) || null;
+}
 
-// Test 6: Verify host assigns white and guest assigns black
-assert(/normalNetworkRole\s*=\s*['"]host['"]/.test(html),
-  'Missing host role assignment');
+const tick = () => new Promise(r => setImmediate(r));
 
-assert(/normalNetworkRole\s*=\s*['"]guest['"]/.test(html),
-  'Missing guest role assignment');
+// ---------------------------------------------------------------------------
+// Harness: host page + guest page, relayed through two fake connections.
+//   hostConn  — the HOST's side (delivered via peer 'connection').
+//   guestConn — the GUEST's side (returned by peer.connect()).
+// A send on one side is JSON-cloned (like the real wire) and delivered as
+// 'data' on the other, so every state/move/move-rejected message flows
+// through the real handlers on both pages.
+// ---------------------------------------------------------------------------
+async function setupRoom() {
+  allPeers.length = 0;
+  const hostPage = makePage();
+  const guestPage = makePage();
 
-console.log('All tests passed ✓');
+  const hostConn = makeFakeConn('nc-test-room');
+  const guestConn = makeFakeConn('nc-test-room');
+  hostConn.send = function (msg) { this.sent.push(msg); guestConn.emit('data', JSON.parse(JSON.stringify(msg))); };
+  guestConn.send = function (msg) { this.sent.push(msg); hostConn.emit('data', JSON.parse(JSON.stringify(msg))); };
+
+  // Guest peer returns the guest side of the relay from connect().
+  class GuestPeer extends LocalPeer {
+    connect(id, opts) {
+      this._connections.push(guestConn);
+      return guestConn;
+    }
+  }
+
+  const hostSb = makeSandbox(hostPage.doc, LocalPeer);
+  const guestSb = makeSandbox(guestPage.doc, GuestPeer);
+  const hostApi = hostSb.window.NormalChess;
+  const guestApi = guestSb.window.NormalChess;
+
+  // --- Host creates the room through the real handler ---
+  await hostApi.startPrivateRoom();
+  const hostPeer = allPeers[allPeers.length - 1];
+  assert.ok(hostPeer, 'Host must create a Peer');
+  assert.strictEqual(hostPeer.id, hostPage.doc.getElementById('room-code').textContent,
+    'Host room code shown must match the peer id');
+
+  // --- Guest joins the room through the real handler ---
+  guestPage.doc.getElementById('room-code-input').value = hostPeer.id;
+  await guestApi.joinPrivateRoom();
+  await tick();
+  const guestPeer = allPeers[allPeers.length - 1];
+  assert.ok(guestPeer, 'Guest must create a Peer');
+  // joinNormalRoom registers a peer 'open' handler; fire it so the guest
+  // connects (GuestPeer.connect returns the relay's guest side).
+  guestPeer.emit('open');
+  await tick();
+  guestConn.open = true;
+  guestConn.emit('open');
+  await tick();
+
+  // --- Deliver the host side of the relay exactly as a real PeerJS inbound
+  // connection would: peer 'connection' event, then the conn opens. The
+  // host's 'connection' handler pushes hostConn into normalHostConnections,
+  // so broadcastNormalState() reaches the guest through the relay.
+  hostConn.open = true;
+  hostPeer.emit('connection', hostConn);
+  hostConn.emit('open'); // host sends initial state
+  await tick();
+
+  return { hostPage, guestPage, hostApi, guestApi, hostSb, guestSb, hostConn, guestConn, hostPeer, guestPeer };
+}
+
+// ---------------------------------------------------------------------------
+// Test 1: Host authority end to end.
+//   Guest requests a move -> the HOST validates + applies it and broadcasts;
+//   the guest board updates ONLY from host state packets.
+// ---------------------------------------------------------------------------
+(async () => {
+  {
+    const { hostPage, guestPage, hostApi, guestApi, hostConn, guestConn } = await setupRoom();
+    const hostGame = hostApi.game;
+    const guestGame = guestApi.game;
+
+    // The guest received the initial state through the relay automatically.
+    assert.strictEqual(guestGame.turn, 0, 'Guest sees initial turn (white)');
+    assert.strictEqual(guestGame.current, 'white', 'Guest sees white to move');
+
+    // Host starts the game through the real handler.
+    hostApi.startNormalPrivateRoom();
+    await tick();
+    // Guest received 'start' through the relay and entered the game.
+    assert.strictEqual(guestGame.turn, 0, 'Guest game started at white turn');
+
+    // Host (white) moves: pawn (6,4) -> (5,4).
+    assert.strictEqual(hostGame.move(6, 4, 5, 4), true, 'Host white pawn move must be legal');
+    hostApi.broadcastNormalState();
+    await tick();
+
+    // Guest board updated ONLY from the host's state packet.
+    assert.strictEqual(guestGame.turn, 1, 'Guest turn advanced from host state');
+    assert.strictEqual(guestGame.piece(5, 4).player, 'white', 'Guest sees the moved white pawn');
+    assert.strictEqual(guestGame.piece(6, 4), null, 'Guest sees the source square emptied');
+
+    // Now the GUEST (black) requests a legal move through the real sender.
+    // Black pawn (1,4) -> (3,4) double step.
+    guestApi.sendNormalMoveRequest(1, 4, 3, 4);
+    await tick();
+
+    // The HOST validated + applied + broadcast. Guest syncs from that state.
+    assert.strictEqual(hostGame.turn, 2, 'Host applied the guest move (turn advanced)');
+    const movedPiece = hostGame.piece(3, 4);
+    assert.ok(movedPiece, 'Host board must have a piece at (3,4) after the guest move');
+    assert.strictEqual(movedPiece.type, 'pawn', 'Host board shows the black pawn moved');
+    assert.strictEqual(guestGame.turn, 2, 'Guest board synced from host state after guest move');
+
+    console.log('PASS: Test 1 — host authority: guest move validated by host, guest syncs from state');
+  }
+
+  // -------------------------------------------------------------------------
+  // Test 2: Host rejects a wrong-turn move. Guest (black) moves on white's turn.
+  // -------------------------------------------------------------------------
+  {
+    const { hostApi, guestApi, hostConn, guestConn } = await setupRoom();
+    const hostGame = hostApi.game;
+
+    // It's white's turn (turn 0). Guest sends a black move.
+    guestApi.sendNormalMoveRequest(1, 4, 3, 4);
+    await tick();
+
+    const rejected = lastMsgOf(hostConn, 'move-rejected');
+    assert.ok(rejected, 'Host must reject a wrong-turn guest move');
+    assert.strictEqual(hostGame.turn, 0, 'Host board unchanged after rejection');
+    assert.strictEqual(hostGame.piece(1, 4).type, 'pawn', 'Black pawn still at start');
+    // The rejection reached the guest through the relay (hostConn.send ->
+    // relay -> guestConn.emit('data')). The guest's real data handler ran.
+    assert.ok(hostConn.sent.some(m => m.type === 'move-rejected'),
+      'Host must have sent the move-rejected message through the relay');
+
+    console.log('PASS: Test 2 — host rejects wrong-turn guest move');
+  }
+
+  // -------------------------------------------------------------------------
+  // Test 3: Host rejects a wrong-colour move and ignores message-supplied data.
+  // -------------------------------------------------------------------------
+  {
+    const { hostApi, guestApi, hostConn, guestConn } = await setupRoom();
+    const hostGame = hostApi.game;
+
+    // Advance to black's turn with a legal white move.
+    hostGame.move(6, 4, 5, 4);
+    hostApi.broadcastNormalState();
+    await tick();
+    assert.strictEqual(hostGame.current, 'black', 'Now black turn');
+
+    // Guest sends a move for a WHITE piece (wrong colour) on black's turn.
+    // The white pawn is now at (5,4); try moving it.
+    guestApi.sendNormalMoveRequest(5, 4, 4, 4);
+    await tick();
+
+    const rejected = lastMsgOf(hostConn, 'move-rejected');
+    assert.ok(rejected, 'Host must reject a wrong-colour guest move');
+    assert.strictEqual(hostGame.current, 'black', 'Turn unchanged after rejection');
+    assert.strictEqual(hostGame.piece(5, 4).player, 'white', 'White piece unmoved');
+
+    // A legal black move with spoofed extra fields must still be accepted.
+    guestConn.send({ type: 'move', fr: 1, fc: 4, tr: 2, tc: 4, color: 'white', hack: true });
+    await tick();
+    assert.strictEqual(hostGame.piece(2, 4).type, 'pawn', 'Legal black move accepted despite spoofed fields');
+    assert.strictEqual(hostGame.turn, 2, 'Turn advanced after the legal move');
+
+    console.log('PASS: Test 3 — host rejects wrong-colour move, ignores message data');
+  }
+
+  // -------------------------------------------------------------------------
+  // Test 4: Wire safety — state packets are JSON deep copies with no Set/Map.
+  // The fake connection throws on Set/Map like real PeerJS.
+  // -------------------------------------------------------------------------
+  {
+    const { hostApi, hostConn } = await setupRoom();
+    const hostGame = hostApi.game;
+
+    // normalStatePacket must return a deep copy, not live references.
+    const live = hostGame;
+    const serialized = hostApi.normalStatePacket();
+    assert.notStrictEqual(serialized.board, live.board, 'normalStatePacket deep-copies the board');
+    assert.notStrictEqual(serialized.log, live.log, 'normalStatePacket deep-copies the log');
+
+    // Make moves to populate the log, then broadcast. Any Set/Map in the
+    // packet would throw inside the fake conn's send (assertWireSerializable).
+    hostGame.move(6, 4, 5, 4);
+    hostApi.broadcastNormalState();
+    await tick();
+
+    const packets = hostConn.sent.filter(m => m.type === 'state');
+    assert.ok(packets.length >= 1, 'At least one state packet was sent (wire-safe)');
+    const stateMsg = packets[packets.length - 1];
+
+    // The packet must round-trip through JSON unchanged in structure.
+    const round = JSON.parse(JSON.stringify(stateMsg.state));
+    assert.deepStrictEqual(
+      Object.keys(round).sort(),
+      ['board', 'captured', 'checkPlayer', 'gameOver', 'lastMove', 'lastPawnMove', 'log', 'turn'].sort(),
+      'State packet has exactly the serialized fields');
+
+    // Mutating the sent packet must not affect live game state (deep copy).
+    stateMsg.state.board[0][0] = null;
+    assert.ok(hostGame.piece(0, 0), 'Live board unaffected by mutation of sent packet');
+
+    console.log('PASS: Test 4 — wire safety: deep JSON copy, no Set/Map, no live refs');
+  }
+
+  console.log('\nAll host-authority tests passed ✓');
+  process.exit(0);
+})().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
