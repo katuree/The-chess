@@ -122,6 +122,50 @@ check('Test 5 — no team text in four-player.html or README.md', () => {
     'README.md must not contain "team play"');
 });
 
+// ---------------------------------------------------------------------------
+// Test 6: checkmate eliminates the mated player; the game continues.
+// Real mating sequence: yellow queen (2,5) -> (1,5) mates the red king at
+// (0,4). Yellow rook (2,3) covers the (0,3) escape, yellow rook (1,8)
+// defends the queen against the capture. Red is eliminated, turn passes to
+// green, game continues (3 players left).
+// ---------------------------------------------------------------------------
+check('Test 6 — checkmate eliminates the mated player; game continues', () => {
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king',  moved: false },
+    '0,4':  { player: 'red',    type: 'king',  moved: false },
+    '0,6':  { player: 'green',  type: 'king',  moved: false },
+    '6,0':  { player: 'blue',   type: 'king',  moved: false },
+    '2,5':  { player: 'yellow', type: 'queen', moved: false },
+    '2,3':  { player: 'yellow', type: 'rook',  moved: false },
+    '1,8':  { player: 'yellow', type: 'rook',  moved: false },
+  }, { turn: 0 });
+  assert.ok(!g.inCheck('red'), 'red must NOT be in check before the mating move');
+  assert.ok(g.move(2, 5, 1, 5), 'the mating queen move must be accepted');
+  assert.strictEqual(g.checkmatePlayer, 'red', 'red must be flagged as checkmated');
+  assert.ok(g.eliminated.has('red'), 'red must be eliminated after checkmate');
+  assert.ok(!g.eliminated.has('yellow'), 'yellow must NOT be eliminated');
+  assert.ok(!g.eliminated.has('green'), 'green must NOT be eliminated');
+  assert.ok(!g.eliminated.has('blue'), 'blue must NOT be eliminated');
+  assert.strictEqual(g.gameOver, false, 'game must continue with 3 players left');
+  assert.strictEqual(g.current, 'green', 'turn must pass to green after red is eliminated');
+});
+
+// ---------------------------------------------------------------------------
+// Test 7: when only one player remains, that player wins.
+// ---------------------------------------------------------------------------
+check('Test 7 — last player left wins', () => {
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king', moved: false },
+    '0,4':  { player: 'red',    type: 'king', moved: false },
+    '0,6':  { player: 'green',  type: 'king', moved: false },
+    '6,0':  { player: 'blue',   type: 'king', moved: false },
+  }, { turn: 0, eliminated: ['red', 'green', 'blue'] });
+  // Only yellow remains.
+  g.updateCheckState();
+  assert.strictEqual(g.gameOver, true, 'game must be over when one player remains');
+  assert.strictEqual(g.winner, 'yellow', 'yellow must be the winner');
+});
+
 if (failures > 0) {
   console.error('\n' + failures + ' free-for-all test(s) FAILED');
   process.exit(1);
