@@ -284,6 +284,70 @@ function testTask2(next) {
   }, 0);
 }
 
+// ---------------------------------------------------------------------------
+// TASK 3: Game can freeze when a guest leaves.
+// Fix: after handleHostLeave(conn), call scheduleHostAiTurn() so the computer
+// takes over the departed guest's seat when its turn comes round.
+// Test: guest leaves on their own turn, and the computer moves that colour.
+// ---------------------------------------------------------------------------
+function testTask3(next) {
+  // Fresh page load.
+  scheduled = [];
+  peerInstances = [];
+  for (const k of Object.keys(elements)) delete elements[k];
+  vm.runInContext(script, sandbox);
+  const api3 = sandbox.window.FourHandedChess;
+  const game3 = api3.game;
+
+  startHostFlow();
+
+  setTimeout(() => {
+    try {
+      const peer = peerInstances[peerInstances.length - 1];
+      assert.ok(peer, 'A Peer instance must have been created by lobbyHost()');
+
+      // Host is yellow; guest joins as red.
+      const guestConn = makeFakeConn('guest-task3');
+      peer.emit('connection', guestConn);
+      guestConn.emit('open');
+      guestConn.emit('data', { type: 'join', name: 'Alice', preferred: 'red' });
+      assert.strictEqual(lastMsgOf(guestConn, 'color-assigned').color, 'red', 'Guest is red');
+
+      // Start the game through the real button.
+      const startBtn = documentStub.getElementById('lobby-start-btn');
+      assert.strictEqual(startBtn.disabled, false, 'Start must be enabled with 1 guest');
+      startBtn.click();
+
+      // Yellow (host) moves first so it becomes red's turn.
+      assert.strictEqual(game3.current, 'yellow', 'Turn starts at yellow');
+      assert.strictEqual(game3.move(12, 3, 10, 3), true, 'Yellow pawn move must be legal');
+      api3.broadcastState();
+      assert.strictEqual(game3.current, 'red', 'Turn is red after yellow moves');
+
+      // THE BUG: the guest leaves on red's turn. The conn 'close' handler
+      // must schedule the host AI turn so the computer moves red.
+      guestConn.close();
+
+      // After the leave, red is no longer controlled -> computer's turn.
+      assert.strictEqual(api3.sync.isHostAiTurn(), true,
+        'After the red guest leaves on red turn, the computer must take over red');
+
+      const mcBefore = game3.moveCount;
+      flushAiTurns(); // run any AI timer callback scheduled by the close handler
+
+      assert.ok(game3.moveCount > mcBefore,
+        'The computer must move red after the guest leaves (moveCount advanced past ' + mcBefore + ')');
+      assert.notStrictEqual(game3.current, 'red', 'Turn must advance past red');
+
+      console.log('PASS: Test 3 — computer moves the departed guest colour when a guest leaves on their turn');
+      next();
+    } catch (e) {
+      console.error('FAIL: ' + e.message);
+      process.exit(1);
+    }
+  }, 0);
+}
+
 let finished = false;
 function finish() {
   if (finished) return;
@@ -292,4 +356,4 @@ function finish() {
   process.exit(0);
 }
 
-testTask1(() => testTask2(finish));
+testTask1(() => testTask2(() => testTask3(finish)));

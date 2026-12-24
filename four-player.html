@@ -1127,6 +1127,9 @@
         conn.on('close', () => {
           hostConnections = hostConnections.filter(c => c !== conn);
           handleHostLeave(conn);
+          // The departed guest's seat may be up to move: let the computer
+          // take over so the game does not freeze.
+          scheduleHostAiTurn();
         });
         conn.on('error', () => {});
       });
