@@ -903,6 +903,9 @@
       lobbyColorTaken[p.color] = false;
       delete lobbyPlayers[conn.peer];
       broadcastPlayerList();
+      // Redraw the host lobby so the player list and Start button update
+      // (e.g. Start re-disables when the last guest leaves).
+      renderHostLobby();
     }
 
     // Host: start the game. Only valid if at least 1 guest.
@@ -1073,6 +1076,8 @@
             }
             // Confirm colour to guest
             try { conn.send({ type: 'color-assigned', color: result.color }); } catch (e) {}
+            // Redraw the host lobby so the player list and Start button update.
+            renderHostLobby();
           }
           if (msg && msg.type === 'request-color') {
             // Guest wants a different colour — reassign only if the requested
@@ -1090,6 +1095,8 @@
               lobbyColorTaken[msg.color] = true;
               try { conn.send({ type: 'color-assigned', color: msg.color }); } catch (e) {}
               broadcastPlayerList();
+              // Redraw the host lobby (colour buttons + player list) after the change.
+              renderHostLobby();
             }
           }
           if (msg && msg.type === 'request-state') {
