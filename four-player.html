@@ -924,7 +924,11 @@
       if (myEntry) {
         lobbyGuestPreferred = myEntry[1].color;
       }
-      if (started) {
+      // Enter the game screen only the FIRST time the game starts. A later
+      // player-list (e.g. broadcast after another guest leaves) must not
+      // reset the board — enterGameScreen() calls game.newGame().
+      if (started && !lobbyStarted) {
+        lobbyStarted = true;
         enterGameScreen();
       }
     }

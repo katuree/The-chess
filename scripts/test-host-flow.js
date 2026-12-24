@@ -74,6 +74,14 @@ class FakePeer {
   }
   on(ev, cb) { if (!this._listeners[ev]) this._listeners[ev] = []; this._listeners[ev].push(cb); }
   emit(ev, ...args) { if (this._listeners[ev]) this._listeners[ev].forEach(fn => fn(...args)); }
+  // Guest side: connect to a host room. Returns a fake connection the test
+  // can drive with 'open'/'data'/'close' events.
+  connect(id, opts) {
+    const conn = makeFakeConn(id);
+    if (!this._connections) this._connections = [];
+    this._connections.push(conn);
+    return conn;
+  }
 }
 
 function makeFakeConn(peerId) {
@@ -348,6 +356,96 @@ function testTask3(next) {
   }, 0);
 }
 
+// ---------------------------------------------------------------------------
+// TASK 4: A player-list update may reset a guest's board.
+// Likely cause (confirm with this test first): handleGuestPlayerList calls
+// enterGameScreen() on EVERY update where started is true, and that calls
+// game.newGame() — so a second player-list (e.g. after another guest leaves)
+// resets the board mid-game.
+// Fix: call enterGameScreen() only the first time the game starts
+// (started && !lobbyStarted), then set lobbyStarted = true.
+// Test: a guest applies a mid-game state, receives a second player-list with
+// started true, and keeps the same board and turn.
+// ---------------------------------------------------------------------------
+function testTask4(next) {
+  // Fresh page load.
+  scheduled = [];
+  peerInstances = [];
+  for (const k of Object.keys(elements)) delete elements[k];
+  vm.runInContext(script, sandbox);
+  const api4 = sandbox.window.FourHandedChess;
+  const game4 = api4.game;
+
+  // Join a room as a guest through the real wiring: click the join button
+  // with a room code and a name. lobbyJoin() creates the fake Peer; we then
+  // drive its 'open' and the roomConn 'open'/'data' events by hand.
+  documentStub.getElementById('lobby-room-code-input').value = 'thechess-test-room';
+  documentStub.getElementById('lobby-guest-name').value = 'Alice';
+  documentStub.getElementById('lobby-join-btn').click();
+
+  setTimeout(() => {
+    try {
+      const peer = peerInstances[peerInstances.length - 1];
+      assert.ok(peer, 'A Peer instance must have been created by lobbyJoin()');
+
+      // The guest peer connects to the host room.
+      peer.id = 'alice-peer'; // so lobbyGuestPeerId matches the player list entry
+      peer.emit('open');
+      // lobbyJoin() already called peer.connect(code) inside the peer 'open'
+      // handler and attached the roomConn listeners — grab THAT connection.
+      const roomConn = peer._connections && peer._connections[0];
+      assert.ok(roomConn, 'lobbyJoin must create a room connection via peer.connect()');
+      assert.ok(roomConn._listeners.open && roomConn._listeners.open.length > 0,
+        'lobbyJoin must attach an open listener to the room connection');
+
+      // Connection opens -> the guest sends join + request-state.
+      roomConn.emit('open');
+      const joinMsg = roomConn.sent.find(m => m.type === 'join');
+      assert.ok(joinMsg, 'Guest must send a join message');
+      assert.strictEqual(joinMsg.name, 'Alice', 'Join carries the guest name');
+
+      // First player-list with started:true — the guest enters the game screen.
+      const players1 = {
+        'host-peer': { name: 'Host', color: 'yellow', isHost: true },
+        'alice-peer': { name: 'Alice', color: 'red', isHost: false },
+      };
+      roomConn.emit('data', { type: 'player-list', players: players1, started: true });
+      assert.strictEqual(api4.lobby.getState().lobbyStarted, true,
+        'First started player-list must set lobbyStarted');
+
+      // The guest applies a mid-game state from the host.
+      game4.move(12, 3, 10, 3); // yellow moves (host)
+      const midState = api4.serializeGame();
+      api4.applyRemoteState(midState);
+      const boardBefore = JSON.stringify(game4.board);
+      const turnBefore = game4.turn;
+      const mcBefore = game4.moveCount;
+      assert.ok(mcBefore > 0, 'Mid-game state must have moves on the board');
+
+      // THE BUG: a SECOND player-list with started:true (e.g. broadcast after
+      // another guest leaves) must NOT reset the board.
+      const players2 = {
+        'host-peer': { name: 'Host', color: 'yellow', isHost: true },
+        'alice-peer': { name: 'Alice', color: 'red', isHost: false },
+      };
+      roomConn.emit('data', { type: 'player-list', players: players2, started: true });
+
+      assert.strictEqual(JSON.stringify(game4.board), boardBefore,
+        'Board must NOT reset when a second started player-list arrives');
+      assert.strictEqual(game4.turn, turnBefore,
+        'Turn must NOT reset when a second started player-list arrives');
+      assert.strictEqual(game4.moveCount, mcBefore,
+        'Move count must NOT reset when a second started player-list arrives');
+
+      console.log('PASS: Test 4 — guest keeps board and turn across a second started player-list');
+      next();
+    } catch (e) {
+      console.error('FAIL: ' + e.message);
+      process.exit(1);
+    }
+  }, 0);
+}
+
 let finished = false;
 function finish() {
   if (finished) return;
@@ -356,4 +454,4 @@ function finish() {
   process.exit(0);
 }
 
-testTask1(() => testTask2(() => testTask3(finish)));
+testTask1(() => testTask2(() => testTask3(() => testTask4(finish))));
