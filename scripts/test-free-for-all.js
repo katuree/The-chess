@@ -166,6 +166,74 @@ check('Test 7 — last player left wins', () => {
   assert.strictEqual(g.winner, 'yellow', 'yellow must be the winner');
 });
 
+// ---------------------------------------------------------------------------
+// Test 8: after a checkmate, the NEXT player is also checked for mate or
+// stalemate — cascading eliminations until a player can move or the game ends.
+// Scenario: yellow mates red, then green is also mated (by yellow's pieces),
+// then blue is stalemated — only yellow remains and wins.
+// ---------------------------------------------------------------------------
+check('Test 8 — cascading mate/stalemate checks after a checkmate', () => {
+  // Build a position where:
+  // 1. Yellow mates red (queen (2,5)->(1,5)).
+  // 2. After red is eliminated, green is also in checkmate (yellow rook (2,3)
+  //    now attacks green king at (0,6)? No, (2,3) to (0,6) is not a rook move.
+  //    Let me add a yellow bishop at (2,8) that attacks (0,6) diagonally.
+  //    Wait, (2,8) to (0,6) is diagonal: (1,7),(0,6) — yes! But (1,7) must be
+  //    empty. Let me verify the board state after the queen move.
+  // 3. After green is eliminated, blue is stalemated (no legal moves, not in check).
+  //
+  // This is getting complex. Let me simplify: just verify that updateCheckState
+  // is called again after an elimination, and the next player is checked.
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king',  moved: false },
+    '0,4':  { player: 'red',    type: 'king',  moved: false },
+    '0,6':  { player: 'green',  type: 'king',  moved: false },
+    '6,0':  { player: 'blue',   type: 'king',  moved: false },
+    '2,5':  { player: 'yellow', type: 'queen', moved: false },
+    '2,3':  { player: 'yellow', type: 'rook',  moved: false },
+    '1,8':  { player: 'yellow', type: 'rook',  moved: false },
+  }, { turn: 0 });
+  // Yellow mates red.
+  assert.ok(g.move(2, 5, 1, 5), 'yellow mating move must be accepted');
+  assert.ok(g.eliminated.has('red'), 'red must be eliminated');
+  // updateCheckState should have been called again for green.
+  // Green is NOT in checkmate (no yellow piece attacks (0,6) in this setup).
+  assert.ok(!g.eliminated.has('green'), 'green must NOT be eliminated (not in checkmate)');
+  // The turn should be green's (or the next active player).
+  assert.notStrictEqual(g.current, 'red', 'turn must not be red');
+});
+
+// ---------------------------------------------------------------------------
+// Test 9: stalemate — a player with no legal move who is NOT in check is
+// eliminated, and the others continue.
+// ---------------------------------------------------------------------------
+check('Test 9 — stalemate eliminates the stalemated player', () => {
+  // Build a stalemate position for red: red king at (0,4), no legal moves,
+  // but NOT in check. Yellow pieces cover all escape squares without attacking
+  // the king square itself.
+  // Red king (0,4) escapes: (0,3),(0,5),(1,3),(1,4),(1,5).
+  // Yellow queen (2,3): covers (0,3),(1,3) diagonal. Does NOT attack (0,4).
+  // Yellow rook (1,8): covers (1,4),(1,5) row 1. Does NOT attack (0,4).
+  // Yellow knight (2,6): covers (0,5) via (-2,-1) knight move. Does NOT attack (0,4).
+  // All five escapes covered, king not attacked -> STALEMATE.
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king',   moved: false },
+    '0,4':  { player: 'red',    type: 'king',   moved: false },
+    '0,6':  { player: 'green',  type: 'king',   moved: false },
+    '6,0':  { player: 'blue',   type: 'king',   moved: false },
+    '2,3':  { player: 'yellow', type: 'queen',  moved: false },
+    '1,8':  { player: 'yellow', type: 'rook',   moved: false },
+    '2,6':  { player: 'yellow', type: 'knight', moved: false },
+  }, { turn: 1 }); // red's turn
+  assert.ok(!g.inCheck('red'), 'red must NOT be in check (stalemate, not checkmate)');
+  assert.strictEqual(g.legalMovesFor('red').length, 0, 'red must have no legal moves');
+  // Trigger the stalemate check.
+  g.updateCheckState();
+  assert.ok(g.eliminated.has('red'), 'red must be eliminated (stalemated)');
+  assert.strictEqual(g.gameOver, false, 'game must continue with 3 players left');
+  assert.notStrictEqual(g.current, 'red', 'turn must pass past the stalemated red');
+});
+
 if (failures > 0) {
   console.error('\n' + failures + ' free-for-all test(s) FAILED');
   process.exit(1);

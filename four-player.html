@@ -315,7 +315,7 @@
         this.board=Array.from({length:14},()=>Array(14).fill(null));
         this.turn=0;this.moveCount=0;this.log=[];this.captured=[];this.lastMove=null;this.epRights={};
         this.selected=null;this.targets=[];this.pendingPromotion=null;this.gameOver=false;this.winner=null;
-        this.checkPlayer=null;this.checkmatePlayer=null;this.eliminated=new Set();
+        this.checkPlayer=null;this.checkmatePlayer=null;this.stalematedPlayer=null;this.eliminated=new Set();
         this.setup();
       }
       get current(){ return PLAYERS[this.turn]; }
@@ -403,7 +403,7 @@
         this.turn=oldTurn;return out;
       }
       updateCheckState(){
-        this.checkPlayer=null;this.checkmatePlayer=null;
+        this.checkPlayer=null;this.checkmatePlayer=null;this.stalematedPlayer=null;
         const active=this.activePlayers();
         if(active.length<=1){this.gameOver=true;this.winner=active[0]||null;return;}
         if(this.eliminated.has(this.current))this.advanceTurn();
@@ -413,7 +413,13 @@
             if(this.activePlayers().length<=1){this.gameOver=true;this.winner=this.activePlayers()[0]||null;return;}
             this.gameOver=false;this.advanceTurn();
           } else {this.checkPlayer=player;this.gameOver=false;}
-        } else {this.gameOver=false;}
+        } else {
+          // Stalemate: no legal moves but not in check -> eliminated.
+          if(this.legalMovesFor(player).length===0){this.stalematedPlayer=player;this.eliminated.add(player);
+            if(this.activePlayers().length<=1){this.gameOver=true;this.winner=this.activePlayers()[0]||null;return;}
+            this.gameOver=false;this.advanceTurn();
+          } else {this.gameOver=false;}
+        }
       }
       castleInfo(fr,fc,tr,tc){
         const king=this.piece(fr,fc),rook=this.piece(tr,tc);
@@ -664,6 +670,7 @@
       const eliminatedList=[...game.eliminated].map(cap).join(', ');
       if(game.gameOver&&game.winner){status.textContent=`GAME OVER! ${cap(game.winner)} wins!`;status.classList.add('status-mate');}
       else if(game.checkmatePlayer){status.textContent=`CHECKMATE! ${cap(game.checkmatePlayer)} disqualified.`;status.classList.add('status-mate');}
+      else if(game.stalematedPlayer){status.textContent=`STALEMATE! ${cap(game.stalematedPlayer)} disqualified.`;status.classList.add('status-mate');}
       else if(game.checkPlayer){status.textContent=`CHECK! ${cap(game.checkPlayer)} king is under attack.`;status.classList.add('status-check');}
       else status.textContent='Game in progress...';
       // Undo/New Game are disabled for guests; online Undo is disabled for the host too.
