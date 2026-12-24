@@ -321,6 +321,104 @@ check('Test 11 — score panel computes points from game.log', () => {
   assert.strictEqual(scores.blue, 5, 'blue: 5 (rook) = 5');
 });
 
+// ---------------------------------------------------------------------------
+// Test 12: draws — threefold repetition, 50 moves per active player without
+// capture or pawn move, and only kings left.
+// ---------------------------------------------------------------------------
+check('Test 12 — draw detection (threefold, 50-move, kings-only)', () => {
+  // Threefold repetition: the same position occurs three times. Use real
+  // back-and-forth knight moves in natural turn order (yellow, red, green,
+  // blue) — each knight goes out one square-pair and returns home, so the
+  // "all knights home" position repeats. Every move() must return true
+  // until the draw ends the game.
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king',   moved: false },
+    '0,4':  { player: 'red',    type: 'king',   moved: false },
+    '0,6':  { player: 'green',  type: 'king',   moved: false },
+    '6,0':  { player: 'blue',   type: 'king',   moved: false },
+    '5,5':  { player: 'yellow', type: 'knight', moved: false },
+    '5,7':  { player: 'red',    type: 'knight', moved: false },
+    '7,5':  { player: 'green',  type: 'knight', moved: false },
+    '7,7':  { player: 'blue',   type: 'knight', moved: false },
+  }, { turn: 0 });
+  // One cycle: each knight steps out, then back home (8 moves).
+  const cycle = [
+    [5,5,3,6],[5,7,3,8],[7,5,5,4],[7,7,5,8], // out
+    [3,6,5,5],[3,8,5,7],[5,4,7,5],[5,8,7,7], // back
+  ];
+  const seq = [...cycle, ...cycle, ...cycle]; // three cycles
+  for (const [fr, fc, tr, tc] of seq) {
+    if (g.gameOver) break; // the draw ends the game; moves must stop
+    assert.strictEqual(g.move(fr, fc, tr, tc), true,
+      `move ${fr},${fc}->${tr},${tc} must be accepted`);
+  }
+  assert.strictEqual(g.draw, 'threefold-repetition', 'threefold repetition must be detected');
+  assert.ok(g.gameOver, 'game must be over after a threefold repetition');
+
+  // 50-move rule: no capture or pawn move for 50 turns x number of players
+  // still in the game. Set the quiet-move counter one below the limit, then
+  // make ONE real non-capture, non-pawn move: the counter hits the limit and
+  // the draw fires.
+  const g2 = gameWith({
+    '13,7': { player: 'yellow', type: 'king',   moved: false },
+    '0,4':  { player: 'red',    type: 'king',   moved: false },
+    '0,6':  { player: 'green',  type: 'king',   moved: false },
+    '6,0':  { player: 'blue',   type: 'king',   moved: false },
+    '5,5':  { player: 'yellow', type: 'knight', moved: false },
+  }, { turn: 0 });
+  // 4 players still in the game -> limit is 50 x 4 = 200. One below: 199.
+  g2.quietMoveStreak = 199;
+  assert.strictEqual(g2.move(5, 5, 3, 6), true, 'the quiet knight move must be accepted');
+  assert.strictEqual(g2.draw, 'fifty-move-rule', '50-move rule must be detected');
+  assert.ok(g2.gameOver, 'game must be over after the 50-move rule');
+
+  // A capture or pawn move at the same point resets the counter and does
+  // NOT draw: back to one-below-limit, capture the enemy knight instead.
+  const g2b = gameWith({
+    '13,7': { player: 'yellow', type: 'king',   moved: false },
+    '0,4':  { player: 'red',    type: 'king',   moved: false },
+    '0,6':  { player: 'green',  type: 'king',   moved: false },
+    '6,0':  { player: 'blue',   type: 'king',   moved: false },
+    '5,5':  { player: 'yellow', type: 'knight', moved: false },
+    '3,6':  { player: 'red',    type: 'knight', moved: false },
+  }, { turn: 0 });
+  g2b.quietMoveStreak = 199;
+  assert.strictEqual(g2b.move(5, 5, 3, 6), true, 'the capture must be accepted');
+  assert.strictEqual(g2b.draw, null, 'a capture must NOT trigger the 50-move draw');
+  assert.strictEqual(g2b.quietMoveStreak, 0, 'a capture must reset the quiet-move counter');
+  assert.ok(!g2b.gameOver, 'game must continue after a capture at the limit');
+
+  // Same again with a pawn move: a pawn move resets the counter, no draw.
+  // Yellow pawn at (8,5) moves to (7,5) — still above the promotion row (row<=6).
+  const g2c = gameWith({
+    '13,7': { player: 'yellow', type: 'king', moved: false },
+    '0,4':  { player: 'red',    type: 'king', moved: false },
+    '0,6':  { player: 'green',  type: 'king', moved: false },
+    '6,0':  { player: 'blue',   type: 'king', moved: false },
+    '8,5':  { player: 'yellow', type: 'pawn', moved: false, travel: 0 },
+  }, { turn: 0 });
+  g2c.quietMoveStreak = 199;
+  assert.strictEqual(g2c.move(8, 5, 7, 5), true, 'the pawn move must be accepted');
+  assert.strictEqual(g2c.draw, null, 'a pawn move must NOT trigger the 50-move draw');
+  assert.strictEqual(g2c.quietMoveStreak, 0, 'a pawn move must reset the quiet-move counter');
+  assert.ok(!g2c.gameOver, 'game must continue after a pawn move at the limit');
+
+  // Only kings left: the game is a draw. At least TWO players must remain
+  // (one player left is a win, not a draw), and every remaining piece of the
+  // players still in the game must be a king.
+  const g3 = gameWith({
+    '13,7': { player: 'yellow', type: 'king', moved: false },
+    '0,4':  { player: 'red',    type: 'king', moved: false },
+    '0,6':  { player: 'green',  type: 'king', moved: false },
+    '6,0':  { player: 'blue',   type: 'king', moved: false },
+  }, { turn: 0 });
+  // Eliminate only red: yellow, green and blue remain, all kings only.
+  g3.eliminated = new Set(['red']);
+  g3.checkKingsOnly();
+  assert.strictEqual(g3.draw, 'insufficient-material', 'only kings left must be a draw');
+  assert.ok(g3.gameOver, 'game must be over when only kings are left');
+});
+
 if (failures > 0) {
   console.error('\n' + failures + ' free-for-all test(s) FAILED');
   process.exit(1);

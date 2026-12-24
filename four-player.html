@@ -318,6 +318,13 @@
         this.turn=0;this.moveCount=0;this.log=[];this.captured=[];this.lastMove=null;this.epRights={};
         this.selected=null;this.targets=[];this.pendingPromotion=null;this.gameOver=false;this.winner=null;
         this.checkPlayer=null;this.checkmatePlayer=null;this.stalematedPlayer=null;this.eliminated=new Set();
+        // Draws (Task 8): repetition history, per-player quiet-move counters,
+        // and the declared draw reason. Reset by newGame(), restored by undo()
+        // (each log entry snapshots them), and carried to guests through
+        // serializeGame()/applyRemoteState().
+        this.positionHistory=[];
+        this.quietMoveStreak=0;
+        this.draw=null;
         this.setup();
       }
       get current(){ return PLAYERS[this.turn]; }
@@ -419,7 +426,13 @@
         this.checkPlayer=null;this.checkmatePlayer=null;this.stalematedPlayer=null;
         const active=this.activePlayers();
         if(active.length<=1){this.gameOver=true;this.winner=active[0]||null;return;}
-        if(this.eliminated.has(this.current))this.advanceTurn();
+        // If the current player was just eliminated (checkmate or stalemate),
+        // move the turn past them BEFORE evaluating check/stalemate for the
+        // next player. Without this, a player eliminated by a previous move
+        // would be re-evaluated as "current" and could be double-eliminated.
+        if(this.eliminated.has(this.current)){
+          do{this.turn=(this.turn+1)%PLAYERS.length;}while(this.eliminated.has(this.current));
+        }
         const player=this.current;
         if(this.inCheck(player)){
           if(this.legalMovesFor(player).length===0){this.checkmatePlayer=player;this.eliminated.add(player);
@@ -433,6 +446,51 @@
             this.gameOver=false;this.advanceTurn();
           } else {this.gameOver=false;}
         }
+      }
+      // --- Draw detection (Task 8) ---
+      // Threefold repetition: same board, player to move, eliminated players,
+      // castling rights and en passant rights, three times. The key is a plain
+      // JSON-safe string (no Set/Map), so it serializes and survives undo.
+      positionKey(){
+        const boardKey=this.board.map(row=>row.map(cell=>cell?`${cell.player[0]}${cell.type[0]}${cell.moved?'M':''}${cell.travel||0}`:'.').join('')).join('|');
+        const elimKey=[...this.eliminated].sort().join(',');
+        const epKey=Object.keys(this.epRights||{}).sort().map(k=>`${k}:${this.epRights[k].from.join('-')}>${this.epRights[k].to.join('-')}`).join(',');
+        return `${boardKey}|t${this.turn}|e[${elimKey}]|ep[${epKey}]`;
+      }
+      // Called after every executed move (and once at game start via
+      // updateCheckState). The third occurrence of the same key is the draw.
+      recordPositionAndCheckThreefold(){
+        const key=this.positionKey();
+        this.positionHistory.push(key);
+        const count=this.positionHistory.filter(k=>k===key).length;
+        if(count>=3){this.draw='threefold-repetition';this.gameOver=true;return true;}
+        return false;
+      }
+      // 50-move rule: no capture or pawn move for 50 turns x number of
+      // players still in the game. The streak counts consecutive quiet moves
+      // (no capture, no pawn move) by anyone; any capture or pawn move resets
+      // it. The limit is 50 x activePlayers.
+      fiftyMoveLimit(){ return 50*this.activePlayers().length; }
+      quietMove(player,isCaptureOrPawn){
+        if(isCaptureOrPawn){
+          this.quietMoveStreak=0;
+          return false;
+        }
+        this.quietMoveStreak=(this.quietMoveStreak||0)+1;
+        const limit=this.fiftyMoveLimit();
+        if(this.quietMoveStreak>=limit){this.draw='fifty-move-rule';this.gameOver=true;return true;}
+        return false;
+      }
+      // Kings only: every remaining piece of players still in the game is a
+      // king. Pieces of eliminated players are ignored.
+      checkKingsOnly(){
+        const active=this.activePlayers();
+        if(active.length<=1)return false; // one player left is a win, not a draw
+        for(let r=0;r<14;r++)for(let c=0;c<14;c++){
+          const p=this.piece(r,c);
+          if(p&&p.type!=='king'&&!this.eliminated.has(p.player))return false;
+        }
+        this.draw='insufficient-material';this.gameOver=true;return true;
       }
       castleInfo(fr,fc,tr,tc){
         const king=this.piece(fr,fc),rook=this.piece(tr,tc);
@@ -522,8 +580,13 @@
           delete this.epRights[p.player];
           const king={...castle.king,moved:true},rook={...castle.rook,moved:true};
           this.set(fr,fc,null);this.set(tr,tc,null);this.set(castle.kingTo[0],castle.kingTo[1],king);this.set(castle.rookTo[0],castle.rookTo[1],rook);
-          this.log.push({player:p.player,text:'O-O',from:[fr,fc],to:castle.kingTo,rookFrom:[tr,tc],rookTo:castle.rookTo,captured:null,promo:null,castle:true,kingBefore:castle.king,rookBefore:castle.rook,eliminatedBefore,epRightsBefore});
-          this.lastMove={from:[fr,fc],to:castle.kingTo};this.advanceTurn();this.moveCount++;this.updateCheckState();playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':'move');return true;
+          // Snapshot the draw bookkeeping with the log entry so undo() can
+          // restore it (position history + quiet-move counters), exactly like
+          // eliminatedBefore / epRightsBefore.
+          const positionHistoryBefore=this.positionHistory.slice();
+          const quietMoveStreakBefore=this.quietMoveStreak||0;
+          this.log.push({player:p.player,text:'O-O',from:[fr,fc],to:castle.kingTo,rookFrom:[tr,tc],rookTo:castle.rookTo,captured:null,promo:null,castle:true,kingBefore:castle.king,rookBefore:castle.rook,eliminatedBefore,epRightsBefore,positionHistoryBefore,quietMoveStreakBefore});
+          this.lastMove={from:[fr,fc],to:castle.kingTo};this.advanceTurn();this.moveCount++;this.quietMove(p.player,false);this.updateCheckState();if(!this.gameOver)this.recordPositionAndCheckThreefold();playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':'move');return true;
         }
         if(!this.moves(fr,fc).some(([r,c])=>r===tr&&c===tc))return false;
         // En passant: the target square is the skipped square (empty); the captured pawn
@@ -572,8 +635,21 @@
         }
         if(captured)this.captured.push(captured);
         if(epCaptured)this.captured.push(epCaptured);
-        this.log.push({player:p.player,text:this.notation(p,fr,fc,tr,tc,captured||epCaptured,promo),from:[fr,fc],to:[tr,tc],captured:captured||epCaptured,epCaptured,epSquare,promo,before:{...p},after:{...moved},eliminatedBefore,epRightsBefore});
-        this.lastMove={from:[fr,fc],to:[tr,tc]};this.advanceTurn();this.moveCount++;this.pendingPromotion=null;this.updateCheckState();playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':captured||epCaptured?'capture':'move');return true;
+        // Snapshot the draw bookkeeping with the log entry so undo() can
+        // restore it (position history + quiet-move counters), exactly like
+        // eliminatedBefore / epRightsBefore.
+        const positionHistoryBefore=this.positionHistory.slice();
+        const quietMoveStreakBefore=this.quietMoveStreak||0;
+        this.log.push({player:p.player,text:this.notation(p,fr,fc,tr,tc,captured||epCaptured,promo),from:[fr,fc],to:[tr,tc],captured:captured||epCaptured,epCaptured,epSquare,promo,before:{...p},after:{...moved},eliminatedBefore,epRightsBefore,positionHistoryBefore,quietMoveStreakBefore});
+        this.lastMove={from:[fr,fc],to:[tr,tc]};this.advanceTurn();this.moveCount++;this.pendingPromotion=null;
+        // Draws (Task 8): a capture or ANY pawn move resets the 50-move
+        // streak; otherwise the streak grows by one.
+        this.quietMove(p.player,!!(captured||epCaptured)||p.type==='pawn');
+        const drawJustDeclared=this.draw;
+        this.updateCheckState();
+        if(drawJustDeclared){this.gameOver=true;this.draw=drawJustDeclared;}
+        if(!this.gameOver){this.checkKingsOnly();this.recordPositionAndCheckThreefold();}
+        playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':captured||epCaptured?'capture':'move');return true;
       }
       undo(){
         const m=this.log.pop();if(!m)return false;
@@ -591,6 +667,11 @@
         }
         // Restore the per-player en passant rights snapshot taken with the move.
         if(m.epRightsBefore)this.epRights=JSON.parse(JSON.stringify(m.epRightsBefore));
+        // Restore draw state (Task 8): undo reverts the move, so restore the
+        // position history and quiet-move counter snapshot taken with it.
+        if(m.positionHistory)this.positionHistory=JSON.parse(JSON.stringify(m.positionHistory));
+        if(m.quietMoveStreakBefore!==undefined)this.quietMoveStreak=m.quietMoveStreakBefore;
+        this.draw=null;
         this.turn=PLAYERS.indexOf(m.player);this.eliminated=new Set(m.eliminatedBefore||[]);this.moveCount--;this.lastMove=this.log.length?this.log[this.log.length-1]:null;this.gameOver=false;this.winner=null;this.updateCheckState();return true;
       }
     }
@@ -665,6 +746,13 @@
       else playTone(360,0,.075,'sine',.045);
     }
     function cap(s){return s[0].toUpperCase()+s.slice(1);}
+    // Draw reason text for the status line (Task 8).
+    function drawReasonText(draw){
+      if(draw==='threefold-repetition')return 'Threefold repetition — same position three times.';
+      if(draw==='fifty-move-rule')return '50-move rule — no capture or pawn move for 50 turns x players in the game.';
+      if(draw==='insufficient-material')return 'Only kings left — insufficient material.';
+      return 'Draw.';
+    }
 
     function render(){
       const board=document.getElementById('board');board.innerHTML='';
@@ -698,6 +786,8 @@
       const status=document.getElementById('game-status');status.className='game-status';
       const eliminatedList=[...game.eliminated].map(cap).join(', ');
       if(game.gameOver&&game.winner){status.textContent=`GAME OVER! ${cap(game.winner)} wins!`;status.classList.add('status-mate');}
+      // Draws (Task 8): no winner — show the draw reason instead.
+      else if(game.draw){status.textContent=`DRAW! ${drawReasonText(game.draw)}`;status.classList.add('status-mate');}
       else if(game.checkmatePlayer){status.textContent=`CHECKMATE! ${cap(game.checkmatePlayer)} disqualified.`;status.classList.add('status-mate');}
       else if(game.stalematedPlayer){status.textContent=`STALEMATE! ${cap(game.stalematedPlayer)} disqualified.`;status.classList.add('status-mate');}
       else if(game.checkPlayer){status.textContent=`CHECK! ${cap(game.checkPlayer)} king is under attack.`;status.classList.add('status-check');}
@@ -840,7 +930,10 @@
       return JSON.parse(JSON.stringify({board:game.board,turn:game.turn,moveCount:game.moveCount,log:game.log,captured:game.captured,
         lastMove:game.lastMove,pendingPromotion:null,gameOver:game.gameOver,winner:game.winner,
         checkPlayer:game.checkPlayer,checkmatePlayer:game.checkmatePlayer,eliminated:[...game.eliminated],
-        epRights:game.epRights}));
+        epRights:game.epRights,
+        // Draw state (Task 8): position history + quiet-move streak + the
+        // declared draw reason. JSON-safe (plain arrays/objects, no Set/Map).
+        positionHistory:game.positionHistory||[],quietMoveStreak:game.quietMoveStreak||0,draw:game.draw||null}));
     }
 
     function applyRemoteState(state){
@@ -852,6 +945,11 @@
       game.gameOver=!!state.gameOver;game.winner=state.winner||null;game.checkPlayer=state.checkPlayer||null;
       game.checkmatePlayer=state.checkmatePlayer||null;game.eliminated=new Set(state.eliminated||[]);
       game.epRights=state.epRights||{};game.selected=null;game.targets=[];aiThinking=false;
+      // Draw state (Task 8): guests receive the full draw bookkeeping from the
+      // host so their board shows the same draw status (JSON-safe, no Set/Map).
+      game.positionHistory=state.positionHistory||[];
+      game.quietMoveStreak=state.quietMoveStreak||0;
+      game.draw=state.draw||null;
       render();
       if(networkRole==='guest'&&pendingGuestMove&&state.moveCount===prevMc&&prevMc>0){
         game.board=prevBoard;game.turn=prevTurn;pendingGuestMove=false;render();
