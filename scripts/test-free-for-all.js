@@ -419,6 +419,57 @@ check('Test 12 — draw detection (threefold, 50-move, kings-only)', () => {
   assert.ok(g3.gameOver, 'game must be over when only kings are left');
 });
 
+// ---------------------------------------------------------------------------
+// Test 13: checkmate points — remember which player's move put each king in
+// check; when that player is mated, the attacker gets 20, once, stored in
+// game.log so it survives later moves, reaches guests, and is removed by
+// Undo.
+// ---------------------------------------------------------------------------
+check('Test 13 — checkmate points: the checker gets 20, stored in game.log', () => {
+  // Yellow rook (5,9)->(0,9) checks the green king at (0,6) along row 0.
+  // Green survives with escapes (1,6),(1,7) — check, not mate. Red's
+  // "unrelated" move (10,10)->(1,10) covers row 1, removing both escapes
+  // -> green is mated. The award goes to YELLOW (the checker), not red.
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king',  moved: false },
+    '0,4':  { player: 'red',    type: 'king',  moved: false },
+    '0,6':  { player: 'green',  type: 'king',  moved: false },
+    '6,0':  { player: 'blue',   type: 'king',  moved: false },
+    '5,9':  { player: 'yellow', type: 'rook',  moved: false },
+    '10,10': { player: 'red',   type: 'rook',  moved: false },
+  }, { turn: 0 });
+  assert.ok(g.move(5, 9, 0, 9), 'yellow rook must check the green king');
+  assert.ok(g.inCheck('green'), 'green must be in check after yellow\'s move');
+  assert.ok(!g.eliminated.has('green'), 'green must NOT be eliminated yet (still has escapes)');
+  // Red's unrelated move that covers green's last escapes.
+  assert.ok(g.move(10, 10, 1, 10), 'red\'s unrelated move must be accepted');
+  assert.strictEqual(g.checkmatePlayer, 'green', 'green must be detected as checkmated');
+  assert.ok(g.eliminated.has('green'), 'green must be eliminated');
+  // The award is stored on the triggering move's log entry.
+  const entry = g.log[g.log.length - 1];
+  assert.ok(entry.award && entry.award.to === 'yellow' && entry.award.points === 20,
+    'the checker (yellow) must get 20, stored in game.log');
+  const score = () => {
+    const s = { yellow: 0, red: 0, green: 0, blue: 0 };
+    for (const e of g.log) {
+      if (e.captured) s[e.player] += { pawn: 1, knight: 3, bishop: 5, rook: 5, queen: 9 }[e.captured.type] || 0;
+      if (e.award) s[e.award.to] += e.award.points;
+    }
+    return s;
+  };
+  assert.deepStrictEqual(score(), { yellow: 20, red: 0, green: 0, blue: 0 },
+    'yellow has 20, green and red have 0');
+  // The score must stay the same after two more moves.
+  assert.ok(g.move(6, 0, 5, 0), 'blue must be able to move');
+  assert.ok(g.move(0, 9, 0, 8), 'yellow must be able to move');
+  assert.deepStrictEqual(score(), { yellow: 20, red: 0, green: 0, blue: 0 },
+    'score must be unchanged after two more moves');
+  // Undo removes the award.
+  g.undo(); g.undo(); g.undo();
+  assert.deepStrictEqual(score(), { yellow: 0, red: 0, green: 0, blue: 0 },
+    'undo must remove the checkmate award');
+});
+
 if (failures > 0) {
   console.error('\n' + failures + ' free-for-all test(s) FAILED');
   process.exit(1);

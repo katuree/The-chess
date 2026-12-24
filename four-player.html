@@ -436,6 +436,13 @@
         const player=this.current;
         if(this.inCheck(player)){
           if(this.legalMovesFor(player).length===0){this.checkmatePlayer=player;this.eliminated.add(player);
+            // Checkmate points: the player whose move put this king in check
+            // (gaveCheckBy) gets 20, once, stored on the triggering move's
+            // log entry so it survives later moves, reaches guests, and is
+            // removed by Undo.
+            const checker=this.gaveCheckBy&&this.gaveCheckBy[player];
+            if(checker){const e=this.log[this.log.length-1];if(e)e.award={to:checker,points:20};}
+            this.gaveCheckBy={};
             if(this.activePlayers().length<=1){this.gameOver=true;this.winner=this.activePlayers()[0]||null;return;}
             this.gameOver=false;this.advanceTurn();
           } else {this.checkPlayer=player;this.gameOver=false;}
@@ -648,6 +655,15 @@
         const drawJustDeclared=this.draw;
         this.updateCheckState();
         if(drawJustDeclared){this.gameOver=true;this.draw=drawJustDeclared;}
+        // Checkmate points (Task 8): remember whose move put each king in
+        // check. updateCheckState() only evaluates the CURRENT player, and
+        // the turn has already advanced past the mover, so check directly
+        // whether any other active player is in check because of this move.
+        for(const pl of PLAYERS){
+          if(pl!==p.player&&!this.eliminated.has(pl)&&this.inCheck(pl)){
+            this.gaveCheckBy=this.gaveCheckBy||{};this.gaveCheckBy[pl]=p.player;
+          }
+        }
         if(!this.gameOver){this.checkKingsOnly();this.recordPositionAndCheckThreefold();}
         playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':captured||epCaptured?'capture':'move');return true;
       }
@@ -777,9 +793,9 @@
           const value={pawn:1,knight:3,bishop:5,rook:5,queen:9}[entry.captured.type]||0;
           scores[entry.player]+=value;
         }
-        if(entry.player===game.checkmatePlayer){
-          scores[entry.player]+=20;
-        }
+        // Checkmate points (Task 8): the award stored on the triggering move's
+        // log entry — the player whose move put the mated king in check.
+        if(entry.award)scores[entry.award.to]+=entry.award.points;
       }
       document.getElementById('score-panel').innerHTML=Object.entries(scores).map(([player,score])=>`<div class="score-row"><span style="color:${COLORS[player]}">${cap(player)}</span><span>${score}</span></div>`).join('');
       document.getElementById('move-log').innerHTML=game.log.map((m,i)=>`<div class="move-row"><span>${Math.floor(i/4)+1}.</span><span style="color:${COLORS[m.player]}">${cap(m.player)}</span><span>${m.text}</span></div>`).join('');
