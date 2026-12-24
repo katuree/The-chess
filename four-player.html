@@ -714,7 +714,7 @@
       // Host or local/offline: apply the move locally, then broadcast.
       const result=game.move(fr,fc,tr,tc,promo);
       if(result==='promotion'){showPromotion();game.selected=null;game.targets=[];render();return false;}
-      if(result){game.selected=null;game.targets=[];broadcastState();render();return true;}
+      if(result){game.selected=null;game.targets=[];broadcastState();render();scheduleHostAiTurn();return true;}
       game.selected=null;game.targets=[];render();return false;
     }
     // Which colour does this client control?
@@ -738,7 +738,7 @@
             if(roomConn&&roomConn.open){roomConn.send({type:'move',fr:p.fr,fc:p.fc,tr:p.tr,tc:p.tc,promo:type});pendingGuestMove=true;}
             game.pendingPromotion=null;modal.classList.add('hidden');render();return;
           }
-          game.move(p.fr,p.fc,p.tr,p.tc,type);broadcastState();modal.classList.add('hidden');render();
+          game.move(p.fr,p.fc,p.tr,p.tc,type);broadcastState();modal.classList.add('hidden');render();scheduleHostAiTurn();
         };
         box.appendChild(el);
       }

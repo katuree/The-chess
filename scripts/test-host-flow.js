@@ -446,6 +446,82 @@ function testTask4(next) {
   }, 0);
 }
 
+// ---------------------------------------------------------------------------
+// TASK 5: The computer does not move after the HOST's own move when the next
+// seat is empty.
+// Cause: the successful-move branch of attemptMove (and the host/local path of
+// showPromotion) never calls scheduleHostAiTurn(). render() ends with
+// scheduleAiTurn(), which early-returns in room mode because isAiTurn() is
+// false there — so no AI timer is ever scheduled after a human move.
+// Test: host yellow, one guest on green, red empty. Click Start, make the
+// host's move by CLICKING SQUARES (real click wiring), run the timers, and
+// check that red moved.
+// ---------------------------------------------------------------------------
+function testTask5(next) {
+  // Fresh page load.
+  scheduled = [];
+  peerInstances = [];
+  for (const k of Object.keys(elements)) delete elements[k];
+  vm.runInContext(script, sandbox);
+  const api5 = sandbox.window.FourHandedChess;
+  const game5 = api5.game;
+
+  startHostFlow();
+
+  setTimeout(() => {
+    try {
+      const peer = peerInstances[peerInstances.length - 1];
+      assert.ok(peer, 'A Peer instance must have been created by lobbyHost()');
+
+      // Host is yellow; guest joins preferring green. Red stays empty.
+      const guestConn = makeFakeConn('guest-task5');
+      peer.emit('connection', guestConn);
+      guestConn.emit('open');
+      guestConn.emit('data', { type: 'join', name: 'Alice', preferred: 'green' });
+      assert.strictEqual(lastMsgOf(guestConn, 'color-assigned').color, 'green', 'Guest is green');
+
+      // Start through the real button.
+      const startBtn = documentStub.getElementById('lobby-start-btn');
+      assert.strictEqual(startBtn.disabled, false, 'Start must be enabled with 1 guest');
+      startBtn.click();
+      assert.strictEqual(game5.current, 'yellow', 'Turn starts at yellow');
+
+      // THE HOST'S MOVE, made by clicking squares through the real click
+      // wiring: select the yellow pawn at (12,3), then click its target (10,3).
+      function squareAt(r, c) {
+        const board = documentStub.getElementById('board');
+        return board._children.find(sq => Number(sq.dataset.r) === r && Number(sq.dataset.c) === c);
+      }
+      const fromSq = squareAt(12, 3);
+      assert.ok(fromSq, 'Board square (12,3) must exist');
+      fromSq.click();
+      const toSq = squareAt(10, 3);
+      assert.ok(toSq, 'Board square (10,3) must exist');
+      toSq.click();
+
+      assert.strictEqual(game5.moveCount, 1, 'The host move must have been applied by clicking');
+      assert.strictEqual(game5.current, 'red', 'Turn is red after the host moves');
+
+      // Red has no human player: the computer must take over. Run the timers.
+      const mcBefore = game5.moveCount;
+      flushAiTurns();
+
+      assert.ok(game5.moveCount > mcBefore,
+        'The computer must move red after the host move (moveCount advanced past ' + mcBefore + ')');
+      assert.notStrictEqual(game5.current, 'red', 'Turn must advance past red');
+      // Green is controlled by the guest -> the AI chain must stop there.
+      assert.strictEqual(game5.current, 'green',
+        'Computer must stop at green (the guest-controlled seat)');
+
+      console.log('PASS: Test 5 — computer moves the empty red seat after the host moves by clicking');
+      next();
+    } catch (e) {
+      console.error('FAIL: ' + e.message);
+      process.exit(1);
+    }
+  }, 0);
+}
+
 let finished = false;
 function finish() {
   if (finished) return;
@@ -454,4 +530,4 @@ function finish() {
   process.exit(0);
 }
 
-testTask1(() => testTask2(() => testTask3(() => testTask4(finish))));
+testTask1(() => testTask2(() => testTask3(() => testTask4(() => testTask5(finish)))));
