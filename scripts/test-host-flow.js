@@ -522,6 +522,228 @@ function testTask5(next) {
   }, 0);
 }
 
+// ---------------------------------------------------------------------------
+// TASK 6: A guest cannot promote a pawn by capturing — the host answers
+// "Promotion piece not specified".
+// Cause: in attemptMove's guest branch the promotion condition requires an
+// EMPTY destination (!game.piece(tr,tc)&&), so a capture-promotion never opens
+// the piece picker; the guest sends the move with promo:null and the host
+// rejects it with "Promotion piece not specified."
+// Fix: remove !game.piece(tr,tc)&& from that condition.
+// Test: two pages (host sandbox + guest sandbox) wired through a relay of two
+// fake connections. Guest is red with a travel-5 pawn at (6,6) that captures
+// a green knight at (5,5) (red DIR is [0,-1], so captures are diagonal);
+// the picker must open, the guest picks a queen, and BOTH host and guest show
+// the queen afterwards. Everything else runs through the real wiring: the
+// relay delivers join/color-assigned/player-list/state/move messages
+// automatically, so the host's real 'move' handler and the guest's real
+// 'data' handler are exercised end to end.
+// ---------------------------------------------------------------------------
+function testTask6(next) {
+  scheduled = [];
+
+  // Every LocalPeer instance ever created, so the test can find the host's
+  // peer and the guest's peer after they are constructed inside the sandboxes.
+  const allPeers = [];
+  class LocalPeer {
+    constructor(id) {
+      this.id = id || 'peer-' + Math.random().toString(36).slice(2);
+      this._listeners = {};
+      this._connections = [];
+      allPeers.push(this);
+    }
+    on(ev, cb) { if (!this._listeners[ev]) this._listeners[ev] = []; this._listeners[ev].push(cb); }
+    emit(ev, ...args) { if (this._listeners[ev]) this._listeners[ev].forEach(fn => fn(...args)); }
+    connect(id, opts) {
+      // lobbyJoin calls peer.connect(code) — return the GUEST side of the
+      // relay so its messages reach the host's conn listeners.
+      this._connections.push(guestConn);
+      return guestConn;
+    }
+  }
+
+  function makePage() {
+    const els = {};
+    const doc = {
+      getElementById(id) { if (!els[id]) els[id] = makeEl(); return els[id]; },
+      createElement() { return makeEl(); },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      addEventListener() {},
+      head: { appendChild() {} },
+    };
+    return { els, doc };
+  }
+
+  function makeSandbox(doc) {
+    const loc = { search: '', href: 'http://localhost/four-player.html' };
+    const sb = {
+      window: { location: loc, addEventListener() {}, Peer: LocalPeer },
+      location: loc, document: doc, console,
+      setTimeout: fakeSetTimeout, clearTimeout: () => {},
+      setInterval: () => 0, clearInterval: () => {},
+      URLSearchParams, Promise, Peer: LocalPeer,
+    };
+    sb.globalThis = sb;
+    vm.createContext(sb);
+    vm.runInContext(script, sb);
+    return sb;
+  }
+
+  const hostPage = makePage();
+  const guestPage = makePage();
+  const hostSb = makeSandbox(hostPage.doc);
+  const guestSb = makeSandbox(guestPage.doc);
+  const hostApi = hostSb.window.FourHandedChess;
+  const guestApi = guestSb.window.FourHandedChess;
+  const hostGame = hostApi.game;
+  const guestGame = guestApi.game;
+
+  // Two fake connections wired as a relay, exactly like a real PeerJS pair:
+  //   hostConn  — the HOST's side (delivered via peer 'connection').
+  //   guestConn — the GUEST's side (returned by peer.connect()).
+  // A send on one side is delivered as 'data' on the other side, so every
+  // lobby/state/move message flows through the real handlers on both pages.
+  const hostConn = makeFakeConn('thechess-test-room');
+  const guestConn = makeFakeConn('thechess-test-room');
+  hostConn.send = function (msg) { this.sent.push(msg); guestConn.emit('data', msg); };
+  guestConn.send = function (msg) { this.sent.push(msg); hostConn.emit('data', msg); };
+
+  // The real HTML starts with the promotion modal hidden (class="modal hidden").
+  // The makeEl stub starts with no classes, so seed 'hidden' to mirror the DOM;
+  // otherwise the "modal must be visible" assertion can never fail before the fix.
+  guestPage.doc.getElementById('promotion-modal').classList.add('hidden');
+  hostPage.doc.getElementById('promotion-modal').classList.add('hidden');
+
+  // --- Host: create the room ---
+  hostPage.doc.getElementById('lobby-host-btn').click();
+
+  setTimeout(() => {
+    try {
+      // The host peer is the first LocalPeer created (by lobbyHost).
+      const hostPeer = allPeers[0];
+      assert.ok(hostPeer, 'lobbyHost must create a peer');
+
+      // Deliver the host side of the relay exactly as a real PeerJS inbound
+      // connection would: peer 'connection' event, then the conn opens. The
+      // host's 'connection' handler pushes hostConn into hostConnections, so
+      // broadcastState() actually reaches the guest through the relay.
+      hostPeer.emit('connection', hostConn);
+      hostConn.emit('open'); // host sends 'welcome'
+
+      // --- Guest: join the room ---
+      guestPage.doc.getElementById('lobby-room-code-input').value = 'thechess-test-room';
+      guestPage.doc.getElementById('lobby-guest-name').value = 'Alice';
+      guestPage.doc.getElementById('lobby-join-btn').click();
+
+      // lobbyJoin is async (awaits loadPeerJs()); its continuation runs as a
+      // microtask. One macrotask tick below is enough for it to register the
+      // peer 'open' handler before we emit 'open'.
+      setTimeout(() => {
+        try {
+          // The guest peer is the second LocalPeer created (by lobbyJoin).
+          const guestPeer = allPeers[1];
+          assert.ok(guestPeer, 'lobbyJoin must create a peer');
+          // Fire 'open' so lobbyJoin's handler calls peer.connect(code), which
+          // returns the guest side of the relay, then registers the roomConn
+          // 'open'/'data'/'close' listeners on it.
+          guestPeer.emit('open');
+          // The relay conn is "open": the guest sends join + request-state,
+          // which the relay delivers straight into the host's real handlers.
+          guestConn.emit('open');
+
+          const joinMsg = guestConn.sent.find(m => m.type === 'join');
+          assert.ok(joinMsg, 'Guest must send a join message');
+          assert.strictEqual(joinMsg.name, 'Alice', 'Join carries the guest name');
+
+          // The host assigned a colour through the relay (join.preferred is
+          // null, so red is the first free colour). The guest received
+          // color-assigned through the relay automatically.
+          assert.strictEqual(guestApi.sync.canControlColor('red'), true,
+            'Guest must control red after the host assigns it');
+
+          // Host starts the game through the real button.
+          const startBtn = hostPage.doc.getElementById('lobby-start-btn');
+          assert.strictEqual(startBtn.disabled, false, 'Start must be enabled with 1 guest');
+          startBtn.click();
+          assert.strictEqual(hostGame.current, 'yellow', 'Turn starts at yellow');
+
+          // Build a capture-promotion position on the HOST: yellow moves first
+          // (a quiet pawn move), then it is red's turn. Place a red pawn with
+          // travel 5 that can capture a green knight and promote. Red's DIR is
+          // [0,-1], so a red pawn at (6,6) captures diagonally to (5,5)/(7,5);
+          // the knight sits on (5,5) and the pawn lands there -> promotion by
+          // capture (travel 5 + 1 = 6).
+          assert.strictEqual(hostGame.move(12, 3, 10, 3), true, 'Yellow opening move must be legal');
+          assert.strictEqual(hostGame.current, 'red', 'Turn is red after yellow moves');
+          hostGame.board[6][6] = { player: 'red', type: 'pawn', moved: true, travel: 5 };
+          hostGame.board[5][5] = { player: 'green', type: 'knight', moved: true };
+          hostApi.broadcastState();
+          // The relay delivered the state to the guest automatically.
+          assert.strictEqual(guestGame.current, 'red', 'Guest turn is red after the relayed state');
+          assert.strictEqual(guestGame.piece(6, 6).type, 'pawn', 'Guest sees the red pawn');
+          assert.strictEqual(guestGame.piece(5, 5).type, 'knight', 'Guest sees the green knight');
+
+          // THE GUEST'S MOVE through the real code path: red pawn (6,6)
+          // captures the green knight at (5,5).
+          guestApi.sync.attemptMove(6, 6, 5, 5);
+
+          // Before the fix: the capture destination is not empty, so the
+          // promotion branch is skipped; the guest sends promo:null and the
+          // host rejects with "Promotion piece not specified." The modal stays
+          // hidden and the rejection arrives through the relay.
+          // After the fix: the picker opens (pendingPromotion set, modal shown).
+          const modal = guestPage.doc.getElementById('promotion-modal');
+          const choices = guestPage.doc.getElementById('promotion-choices');
+          assert.strictEqual(modal._classes.has('hidden'), false,
+            'Promotion modal must be visible after a capture-promotion attempt');
+          assert.strictEqual(choices._children.length, 4,
+            'Promotion picker must offer 4 piece choices');
+          assert.ok(guestGame.pendingPromotion,
+            'Guest pendingPromotion must be set for a capture-promotion');
+          assert.strictEqual(hostConn.sent.some(m => m.type === 'move-rejected'), false,
+            'Host must not reject the guest move (no "Promotion piece not specified")');
+
+          // The guest picks a QUEEN (first choice) through the real onclick.
+          const queenChoice = choices._children[0];
+          assert.ok(queenChoice, 'Queen choice must exist');
+          queenChoice.onclick();
+
+          // After picking: the guest must have SENT the move with promo='queen'.
+          const promoMove = [...guestConn.sent].reverse().find(m => m.type === 'move');
+          assert.ok(promoMove, 'Guest must send the promotion move to the host');
+          assert.strictEqual(promoMove.promo, 'queen',
+            'Guest must send promo=queen for the capture-promotion');
+          assert.strictEqual(promoMove.fr, 6);
+          assert.strictEqual(promoMove.fc, 6);
+          assert.strictEqual(promoMove.tr, 5);
+          assert.strictEqual(promoMove.tc, 5);
+
+          // The relay delivered the move into the host's REAL 'move' handler,
+          // which applied it with promo='queen' and broadcast the new state,
+          // which the relay delivered back into the guest's real 'data'
+          // handler (applyRemoteState). Both boards must now show the queen.
+          assert.strictEqual(hostGame.piece(5, 5).type, 'queen',
+            'Host board must show a queen at the promotion square');
+          assert.strictEqual(guestGame.piece(5, 5).type, 'queen',
+            'Guest board must show a queen at the promotion square');
+          assert.strictEqual(hostConn.sent.some(m => m.type === 'move-rejected'), false,
+            'No move rejection after the promotion completes');
+
+          console.log('PASS: Test 6 — guest promotes by capturing: picker opens, queen sent, both boards show queen');
+          next();
+        } catch (e) {
+          console.error('FAIL: ' + e.message);
+          process.exit(1);
+        }
+      }, 0);
+    } catch (e) {
+      console.error('FAIL: ' + e.message);
+      process.exit(1);
+    }
+  }, 0);
+}
+
 let finished = false;
 function finish() {
   if (finished) return;
@@ -530,4 +752,4 @@ function finish() {
   process.exit(0);
 }
 
-testTask1(() => testTask2(() => testTask3(() => testTask4(() => testTask5(finish)))));
+testTask1(() => testTask2(() => testTask3(() => testTask4(() => testTask5(() => testTask6(finish))))));

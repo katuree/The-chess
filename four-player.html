@@ -700,7 +700,12 @@
       }
       if(networkRole==='guest'){
         // Promotion: the guest chooses the piece locally, then sends it.
-        if(p.type==='pawn'&&!game.piece(tr,tc)&&(p.travel||0)+1>=6){
+        // This covers BOTH quiet moves and captures: a pawn reaching the
+        // promotion row must open the picker whether or not the destination
+        // square is occupied. (Requiring an empty destination here meant a
+        // capture-promotion sent promo:null and the host rejected it with
+        // "Promotion piece not specified.")
+        if(p.type==='pawn'&&(p.travel||0)+1>=6){
           game.pendingPromotion={fr,fc,tr,tc,travel:(p.travel||0)+1};
           showPromotion();game.selected=null;game.targets=[];render();return false;
         }
