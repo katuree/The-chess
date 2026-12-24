@@ -84,10 +84,30 @@ class FakePeer {
   }
 }
 
+// Real PeerJS serializes messages in binary and CANNOT send Set/Map values.
+// A fake connection must throw on them, exactly like the wire would, so a
+// state packet containing a Set (e.g. game.log's eliminatedBefore) fails the
+// test instead of being silently swallowed by broadcastState's catch.
+// Detection is realm-agnostic: the sandbox code has its OWN Set/Map
+// constructors, so `instanceof Set` from the test realm never matches.
+function assertWireSerializable(msg) {
+  const seen = new Set();
+  (function walk(v) {
+    if (v === null || typeof v !== 'object') return;
+    const tag = Object.prototype.toString.call(v);
+    if (tag === '[object Set]' || tag === '[object Map]') {
+      throw new Error('PeerJS cannot serialize a ' + (tag === '[object Set]' ? 'Set' : 'Map') + ' value');
+    }
+    if (seen.has(v)) return;
+    seen.add(v);
+    for (const key of Object.keys(v)) walk(v[key]);
+  })(msg);
+}
+
 function makeFakeConn(peerId) {
   return {
     peer: peerId, open: true, sent: [], _listeners: {},
-    send(msg) { this.sent.push(msg); },
+    send(msg) { assertWireSerializable(msg); this.sent.push(msg); },
     close() { this.open = false; if (this._listeners.close) this._listeners.close.forEach(fn => fn()); },
     on(ev, cb) { if (!this._listeners[ev]) this._listeners[ev] = []; this._listeners[ev].push(cb); },
     emit(ev, ...args) { if (this._listeners[ev]) this._listeners[ev].forEach(fn => fn(...args)); },

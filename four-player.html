@@ -491,7 +491,7 @@
         return out;
       }
       moves(r,c){const p=this.piece(r,c);if(!p||p.player!==this.current||this.gameOver||this.eliminated.has(p.player))return[];return this.candidateMoves(r,c).filter(([tr,tc])=>!this.wouldLeaveKingInCheck(r,c,tr,tc));}
-      notation(p,fr,fc,tr,tc,captured,promo){const files='abcdefgh';const rank=n=>String(n+1);return `${p.type==='pawn'?'':p.type[0].toUpperCase()}${files[fc]}${rank(fr)}${captured?'x':'-'}${files[tc]}${rank(tr)}${promo?'='+promo[0].toUpperCase():''}`;}
+      notation(p,fr,fc,tr,tc,captured,promo){const files='abcdefghijklmn';const rank=n=>String(n+1);return `${p.type==='pawn'?'':p.type[0].toUpperCase()}${files[fc]}${rank(fr)}${captured?'x':'-'}${files[tc]}${rank(tr)}${promo?'='+promo[0].toUpperCase():''}`;}
       move(fr,fc,tr,tc,promo=null){
         const p=this.piece(fr,fc);if(!p||p.player!==this.current||this.eliminated.has(p.player))return false;
         const eliminatedBefore=new Set(this.eliminated);
@@ -796,10 +796,14 @@
     function restartForMode(){aiThinking=false;game.newGame();game.selected=null;game.targets=[];broadcastState();render();if(networkRole==='host')scheduleHostAiTurn();}
 
     function serializeGame(){
-      return{board:game.board,turn:game.turn,moveCount:game.moveCount,log:game.log,captured:game.captured,
+      // Return a JSON-safe deep copy: game.log entries carry Sets
+      // (eliminatedBefore) that PeerJS's binary serialization cannot send,
+      // which made broadcastState fail silently and guests never saw moves.
+      // The live game.log is NOT touched — the host's undo logic needs the Set.
+      return JSON.parse(JSON.stringify({board:game.board,turn:game.turn,moveCount:game.moveCount,log:game.log,captured:game.captured,
         lastMove:game.lastMove,pendingPromotion:null,gameOver:game.gameOver,winner:game.winner,
         checkPlayer:game.checkPlayer,checkmatePlayer:game.checkmatePlayer,eliminated:[...game.eliminated],
-        epRights:game.epRights};
+        epRights:game.epRights}));
     }
 
     function applyRemoteState(state){
@@ -821,7 +825,7 @@
     function broadcastState(){
       if(networkRole!=='host')return;
       const packet={type:'state',state:serializeGame()};
-      for(const conn of hostConnections.filter(c=>c.open)){try{conn.send(packet);}catch(e){}}
+      for(const conn of hostConnections.filter(c=>c.open)){try{conn.send(packet);}catch(e){console.error('broadcastState: failed to send state to',conn.peer,e);}}
       // Fallback: update localRoomState for localStorage sync
       localRoomState=serializeGame();
     }
