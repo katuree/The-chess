@@ -339,16 +339,15 @@
         do{this.turn=(this.turn+1)%PLAYERS.length;}while(this.eliminated.has(this.current));
       }
       enemy(a,b){ return !!(a&&b&&a!==b); }
-      // Promotion by position: a pawn promotes when it reaches the far edge
-      // of the board for its colour. Yellow starts at row 12 and moves up
-      // (row decreases) to row 0. Green starts at row 1 and moves down to
-      // row 13. Red starts at col 12 and moves left to col 0. Blue starts
-      // at col 1 and moves right to col 13.
+      // Promotion by position (spec thresholds): a pawn promotes when it
+      // reaches the far side for its colour — yellow row<=6, green row>=7,
+      // red col<=6, blue col>=7. One helper for the Game class AND the guest
+      // branch in attemptMove.
       shouldPromote(player, row, col){
-        if(player==='yellow') return row<=0;
-        if(player==='green')  return row>=13;
-        if(player==='red')    return col<=0;
-        if(player==='blue')   return col>=13;
+        if(player==='yellow') return row<=6;
+        if(player==='green')  return row>=7;
+        if(player==='red')    return col<=6;
+        if(player==='blue')   return col>=7;
         return false;
       }
       emptyOrEnemy(r,c,player){ const p=this.piece(r,c);return !p||this.enemy(player,p.player); }

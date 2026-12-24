@@ -236,29 +236,33 @@ check('Test 9 — stalemate eliminates the stalemated player', () => {
 
 // ---------------------------------------------------------------------------
 // Test 10: promotion by position — a pawn promotes when it reaches the far
-// edge for its colour, not after 6 moves.
+// side per the spec thresholds: yellow row<=6, green row>=7, red col<=6,
+// blue col>=7 (NOT by move count). One helper (shouldPromote) is used by
+// both the Game class and the guest branch in attemptMove.
 // ---------------------------------------------------------------------------
-check('Test 10 — promotion by position (far edge, not move count)', () => {
-  // Yellow pawn moves up (row decreases). It should promote at row 0.
+check('Test 10 — promotion by position (spec thresholds, not move count)', () => {
   const g = gameWith({
     '13,7': { player: 'yellow', type: 'king', moved: false },
     '0,4':  { player: 'red',    type: 'king', moved: false },
     '0,6':  { player: 'green',  type: 'king', moved: false },
     '6,0':  { player: 'blue',   type: 'king', moved: false },
-    '1,5':  { player: 'yellow', type: 'pawn', moved: false, travel: 0 },
   }, { turn: 0 });
-  // Yellow pawn at (1,5) moves to (0,5) — should trigger promotion.
-  assert.ok(g.shouldPromote('yellow', 0, 5), 'yellow pawn at row 0 must promote');
-  assert.ok(!g.shouldPromote('yellow', 1, 5), 'yellow pawn at row 1 must NOT promote');
-  // Green pawn moves down (row increases). Promotes at row 13.
-  assert.ok(g.shouldPromote('green', 13, 5), 'green pawn at row 13 must promote');
-  assert.ok(!g.shouldPromote('green', 12, 5), 'green pawn at row 12 must NOT promote');
-  // Red pawn moves left (col decreases). Promotes at col 0.
-  assert.ok(g.shouldPromote('red', 5, 0), 'red pawn at col 0 must promote');
-  assert.ok(!g.shouldPromote('red', 5, 1), 'red pawn at col 1 must NOT promote');
-  // Blue pawn moves right (col increases). Promotes at col 13.
-  assert.ok(g.shouldPromote('blue', 5, 13), 'blue pawn at col 13 must promote');
-  assert.ok(!g.shouldPromote('blue', 5, 12), 'blue pawn at col 12 must NOT promote');
+  // Yellow: row<=6 promotes.
+  assert.ok(g.shouldPromote('yellow', 6, 5), 'yellow pawn at row 6 must promote');
+  assert.ok(g.shouldPromote('yellow', 5, 5), 'yellow pawn at row 5 must promote');
+  assert.ok(!g.shouldPromote('yellow', 7, 5), 'yellow pawn at row 7 must NOT promote');
+  // Green: row>=7 promotes.
+  assert.ok(g.shouldPromote('green', 7, 5), 'green pawn at row 7 must promote');
+  assert.ok(g.shouldPromote('green', 8, 5), 'green pawn at row 8 must promote');
+  assert.ok(!g.shouldPromote('green', 6, 5), 'green pawn at row 6 must NOT promote');
+  // Red: col<=6 promotes.
+  assert.ok(g.shouldPromote('red', 5, 6), 'red pawn at col 6 must promote');
+  assert.ok(g.shouldPromote('red', 5, 5), 'red pawn at col 5 must promote');
+  assert.ok(!g.shouldPromote('red', 5, 7), 'red pawn at col 7 must NOT promote');
+  // Blue: col>=7 promotes.
+  assert.ok(g.shouldPromote('blue', 5, 7), 'blue pawn at col 7 must promote');
+  assert.ok(g.shouldPromote('blue', 5, 8), 'blue pawn at col 8 must promote');
+  assert.ok(!g.shouldPromote('blue', 5, 6), 'blue pawn at col 6 must NOT promote');
 });
 
 if (failures > 0) {
