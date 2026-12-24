@@ -1,0 +1,129 @@
+// Free-for-all rules test (Task 1: remove teams).
+// Every colour is an enemy of the other three — for captures, check,
+// checkmate and castling. Before the fix, TEAMS made yellow+red and
+// green+blue allies: no cross-team captures, no cross-team checks.
+// Run: node scripts/test-free-for-all.js
+'use strict';
+
+const assert = require('assert');
+const { api, gameWith } = require('./rules-harness.js');
+
+let failures = 0;
+function check(name, fn) {
+  try {
+    fn();
+    console.log('PASS: ' + name);
+  } catch (e) {
+    failures++;
+    console.error('FAIL: ' + name + ' — ' + e.message);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test 1: enemy() — every pair of DIFFERENT colours is an enemy.
+// ---------------------------------------------------------------------------
+check('Test 1 — enemy(): every different colour is an enemy', () => {
+  const g = new api.Game();
+  const pairs = [['yellow','red'],['yellow','green'],['yellow','blue'],
+                 ['red','green'],['red','blue'],['green','blue']];
+  for (const [a, b] of pairs) {
+    assert.ok(g.enemy(a, b), `enemy(${a},${b}) must be true in free-for-all`);
+    assert.ok(g.enemy(b, a), `enemy(${b},${a}) must be true in free-for-all`);
+  }
+  assert.ok(!g.enemy('yellow', 'yellow'), 'same player is not an enemy');
+  assert.ok(!g.enemy(null, 'red'), 'null is not an enemy');
+});
+
+// ---------------------------------------------------------------------------
+// Test 2: captures — a yellow queen may capture a RED queen (former
+// teammate) and a green queen; rawMoves and legal moves must offer it.
+// ---------------------------------------------------------------------------
+check('Test 2 — captures: a queen may capture any enemy colour', () => {
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king', moved: false },
+    '0,4':  { player: 'red',    type: 'king', moved: false },
+    '0,6':  { player: 'green',  type: 'king', moved: false },
+    '6,0':  { player: 'blue',   type: 'king', moved: false },
+    '6,6':  { player: 'yellow', type: 'queen', moved: false },
+    '6,7':  { player: 'red',    type: 'queen', moved: false },
+    '5,5':  { player: 'green',  type: 'queen', moved: false },
+    '7,5':  { player: 'blue',   type: 'queen', moved: false },
+  }, { turn: 0 });
+  const qMoves = g.rawMoves(6, 6);
+  for (const [r, c] of [[6, 7], [5, 5], [7, 5]]) {
+    assert.ok(qMoves.some(([rr, cc]) => rr === r && cc === c),
+      `yellow queen must be able to capture the ${r},${c} enemy; got ` + JSON.stringify(qMoves));
+  }
+  const legal = g.moves(6, 6);
+  assert.ok(legal.some(([r, c]) => r === 6 && c === 7),
+    'legal moves must include capturing the red queen');
+  // And the capture actually executes.
+  assert.ok(g.move(6, 6, 6, 7), 'the capture of the red queen must be accepted');
+  assert.strictEqual(g.piece(6, 7).player, 'yellow', 'the yellow queen must land on (6,7)');
+  assert.ok(g.captured.some(p => p.player === 'red' && p.type === 'queen'),
+    'the captured red queen must be in the captured list');
+});
+
+// ---------------------------------------------------------------------------
+// Test 3: check — a red rook on the yellow king's line IS a real check now.
+// ---------------------------------------------------------------------------
+check('Test 3 — check: former teammates give real checks', () => {
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king', moved: false },
+    '13,3': { player: 'red',    type: 'rook', moved: false },
+    '0,4':  { player: 'green',  type: 'king', moved: false },
+    '6,0':  { player: 'blue',   type: 'king', moved: false },
+  }, { turn: 1 });
+  assert.ok(g.inCheck('yellow'),
+    'yellow king MUST be in check from the red rook (former teammate)');
+  assert.ok(g.isSquareAttacked(13, 7, 'red'),
+    'the red rook must attack the yellow king square');
+});
+
+// ---------------------------------------------------------------------------
+// Test 4: castling — a former teammate's attack on the king's path or
+// landing square must now BLOCK castling.
+// ---------------------------------------------------------------------------
+check('Test 4 — castling: former-teammate attacks block castling', () => {
+  // Red rook attacks the king's landing square (13,9) along row 13.
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king', moved: false },
+    '13,10': { player: 'yellow', type: 'rook', moved: false },
+    '13,3': { player: 'red',    type: 'rook', moved: false },
+    '0,4':  { player: 'green',  type: 'king', moved: false },
+    '6,0':  { player: 'blue',   type: 'king', moved: false },
+  }, { turn: 0 });
+  assert.strictEqual(g.castleInfo(13, 7, 13, 10), null,
+    'castling must be refused: a red (former teammate) rook attacks the path');
+  // Control: with no red rook, the same position must castle fine.
+  const g2 = gameWith({
+    '13,7': { player: 'yellow', type: 'king', moved: false },
+    '13,10': { player: 'yellow', type: 'rook', moved: false },
+    '0,4':  { player: 'green',  type: 'king', moved: false },
+    '6,0':  { player: 'blue',   type: 'king', moved: false },
+  }, { turn: 0 });
+  assert.ok(g2.castleInfo(13, 7, 13, 10),
+    'castling must still be allowed with no enemies near');
+});
+
+// ---------------------------------------------------------------------------
+// Test 5: UI text — the "Team Yellow & Red vs Team Green & Blue" banner and
+// README "team play" must be gone; the page must not advertise teams.
+// ---------------------------------------------------------------------------
+check('Test 5 — no team text in four-player.html or README.md', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const root = path.resolve(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'four-player.html'), 'utf8');
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(!/Team Yellow &amp; Red vs Team Green &amp; Blue/.test(html),
+    'four-player.html must not contain the team banner text');
+  assert.ok(!/team play/i.test(readme),
+    'README.md must not contain "team play"');
+});
+
+if (failures > 0) {
+  console.error('\n' + failures + ' free-for-all test(s) FAILED');
+  process.exit(1);
+}
+console.log('\nAll free-for-all tests passed!');

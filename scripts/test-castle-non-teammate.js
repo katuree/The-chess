@@ -1,6 +1,7 @@
 // Fix 1 test: castleInfo must check whether the king's path/destination is
-// attacked by NON-TEMMATE, NON-ELIMINATED players — not by the king's own
-// player.
+// attacked by any ENEMY, non-eliminated player — not by the king's own
+// player. (Free-for-all: every other colour is an enemy; there are no
+// teammates, so the old "non-teammate" wording simply means "any other player".)
 //
 // The bug: isSquareAttacked(kr, kc, king.player) scans only the castling
 // player's own pieces. The castling ROOK itself slides along the king's
@@ -42,6 +43,6 @@ const g3 = gameWith({
   '6,9': { player: 'blue', type: 'queen', moved: false },
 }, { turn: 0 });
 assert.strictEqual(g3.castleInfo(13, 7, 13, 10), null,
-  'castleInfo must refuse castling when a live non-teammate attacks the path/destination');
+  'castleInfo must refuse castling when a live enemy attacks the path/destination');
 
 console.log('PASS: castleInfo checks enemy (non-teammate) attacks, not the king\'s own pieces');

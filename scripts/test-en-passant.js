@@ -18,7 +18,7 @@ const assert = require('assert');
 const { gameWith, api } = require('./rules-harness.js');
 
 // PLAYERS = ['yellow','red','green','blue'] -> turn indices 0,1,2,3.
-// TEAMS: yellow+red vs green+blue (enemies across teams).
+// Free-for-all: every colour is an enemy of the other three (no teams).
 // Board is 14x14; playable area varies by row/col (see isPlayable in four-player.html).
 
 // Helper: all four kings on playable squares so inCheck() doesn't trivially return true.
@@ -100,7 +100,8 @@ assert.ok(g3.piece(5, 10) && g3.piece(5, 10).player === 'red', 'undo restores re
 assert.ok(g3.piece(4, 10) && g3.piece(4, 10).player === 'green', 'undo restores green pawn at (4,10)');
 assert.strictEqual(g3.piece(5, 11), null, 'undo clears the skipped square');
 
-// --- 3. Teammates cannot be captured en passant. ---
+// --- 3. Pawns cannot capture their OWN player en passant (free-for-all:
+// every other colour IS capturable, but the same player is not). ---
 // Blue pawn double-moves; another blue pawn beside the landing must NOT capture.
 const g4 = gameWith({
   ...KINGS,
@@ -108,7 +109,17 @@ const g4 = gameWith({
   '10,4': { player: 'blue', type: 'pawn', moved: false, travel: 0 },
 }, { turn: 3, epRights: { yellow: { type: 'pawn', from: [12, 5], to: [10, 5] } } });
 assert.ok(!g4.rawMoves(10, 4).some(([r, c]) => r === 11 && c === 5),
-  'a pawn must not capture its own teammate en passant');
+  'a pawn must not capture its own player en passant');
+// Free-for-all control: a DIFFERENT colour pawn beside the landing MUST be
+// offered the en passant capture (under the old team rules red/green were
+// allies of the double-mover's team when teams applied; now everyone is an enemy).
+const g4b = gameWith({
+  ...KINGS,
+  '10,5': { player: 'red', type: 'pawn', moved: true, travel: 1 },
+  '10,4': { player: 'blue', type: 'pawn', moved: false, travel: 0 },
+}, { turn: 3, epRights: { yellow: { type: 'pawn', from: [12, 5], to: [10, 5] } } });
+assert.ok(g4b.rawMoves(10, 4).some(([r, c]) => r === 11 && c === 5),
+  'free-for-all: a pawn of any other colour must be offered en passant');
 
 // --- 4. Capture refused if it leaves the king in check. ---
 // Blue king at (10,0); yellow rook at (10,6); blue pawn at (10,4) blocks the line.
@@ -234,19 +245,23 @@ const P = (player, type) => ({ player, type, moved: false, travel: type === 'paw
 }
 
 // --- C. Other players' moves must not remove or overwrite the right. ---
+// NOTE (free-for-all): the red rook must NOT sit on column 7 — under the old
+// team rules red and yellow were allies so a red rook on the yellow king's
+// file was harmless; in free-for-all it would check the yellow king and
+// block yellow's pawn move. It sits on column 8 instead.
 {
   const g = freshGame(0); // yellow to move
   g.board[12][5] = P('yellow', 'pawn');
   g.board[10][4] = P('blue', 'pawn');
   g.board[6][5]  = P('red', 'pawn');
-  g.board[6][7]  = P('red', 'rook');
+  g.board[6][8]  = P('red', 'rook');
   g.turn = 0;
   // Yellow double-moves (12,5)->(10,5).
   assert.ok(g.move(12, 5, 10, 5), 'yellow double move must be accepted');
   assert.ok(g.epRights && g.epRights.yellow, 'yellow double move must record an EP right');
   // Red moves a NON-pawn piece (rook). Must not touch yellow's right.
   g.turn = 1;
-  assert.ok(g.move(6, 7, 6, 8), 'red rook move must be accepted');
+  assert.ok(g.move(6, 8, 6, 9), 'red rook move must be accepted');
   assert.ok(g.epRights && g.epRights.yellow, 'red non-pawn move must not remove yellow EP right');
   // Green double-moves its own pawn. Must not remove yellow's right; both coexist.
   g.board[1][5] = P('green', 'pawn');

@@ -1,6 +1,6 @@
 # The Chess
 
-A browser-based four-player chess game with a 14x14 board, four colored armies, team play, legal-move highlighting, captures, castling, promotion, check/checkmate status, move log, undo, and a polished responsive UI.
+A browser-based four-player chess game with a 14x14 board, four colored armies in a free-for-all (no teams), legal-move highlighting, captures, castling, promotion, check/checkmate status, move log, undo, and a polished responsive UI.
 
 ## Play locally
 

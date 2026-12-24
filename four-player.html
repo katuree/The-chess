@@ -206,7 +206,7 @@
     <nav class="top-nav"><a href="./index.html">← Choose Game</a> · <a href="./normal-chess.html">Normal Chess</a></nav>
     <header class="game-header">
       <h1>The Chess</h1>
-      <div class="team-indicator">4-Player Online · 14x14 board · Team Yellow &amp; Red vs Team Green &amp; Blue</div>
+      <div class="team-indicator">4-Player Online · 14x14 board · Free-for-all — every colour is an enemy</div>
     </header>
     <div class="lobby-panel">
       <h3>Play Online</h3>
@@ -249,7 +249,7 @@
     <header class="game-header">
       <h1>The Chess</h1>
       <div class="turn-indicator"><span id="current-player-name">Yellow</span>'s Turn <span id="turn-counter">Move: 1</span></div>
-      <div class="team-indicator">Team Yellow &amp; Red vs Team Green &amp; Blue</div>
+      <div class="team-indicator">Free-for-all — every colour is an enemy</div>
     </header>
     <main class="game-main">
       <div class="board-container">
@@ -279,7 +279,7 @@
   (() => {
     'use strict';
     const PLAYERS = ['yellow','red','green','blue'];
-    const TEAMS = { yellow:'yellow-red', red:'yellow-red', green:'green-blue', blue:'green-blue' };
+    // Free-for-all: there are NO teams. Every colour is an enemy of the other three.
     const COLORS = { yellow:'#ffd700', green:'#32cd72', red:'#ff5757', blue:'#6ea0ff' };
     const SYMBOLS = {
       yellow:{king:'\u265A',queen:'\u265B',rook:'\u265C',bishop:'\u265D',knight:'\u265E',pawn:'\u265F'},
@@ -338,7 +338,7 @@
         if(active.length<=1){this.gameOver=true;this.winner=active[0]||null;return;}
         do{this.turn=(this.turn+1)%PLAYERS.length;}while(this.eliminated.has(this.current));
       }
-      enemy(a,b){ return !!(a&&b&&a!==b&&TEAMS[a]!==TEAMS[b]); }
+      enemy(a,b){ return !!(a&&b&&a!==b); }
       emptyOrEnemy(r,c,player){ const p=this.piece(r,c);return !p||this.enemy(player,p.player); }
       cloneBoard(){ return this.board.map(row=>row.map(cell=>cell?{...cell}:null)); }
       restoreBoard(saved){ this.board=saved; }
@@ -359,7 +359,7 @@
       }
       inCheck(player){
         if(this.eliminated.has(player))return false;const k=this.findKing(player);if(!k)return true;
-        for(let r=0;r<14;r++)for(let c=0;c<14;c++){const p=this.piece(r,c);if(p&&p.player!==player&&TEAMS[p.player]!==TEAMS[player]&&!this.eliminated.has(p.player)&&this.attackMoves(r,c).some(([tr,tc])=>tr===k[0]&&tc===k[1]))return true;}
+        for(let r=0;r<14;r++)for(let c=0;c<14;c++){const p=this.piece(r,c);if(p&&p.player!==player&&!this.eliminated.has(p.player)&&this.attackMoves(r,c).some(([tr,tc])=>tr===k[0]&&tc===k[1]))return true;}
         return false;
       }
       candidateMoves(r,c){
@@ -439,10 +439,10 @@
         return false;
       }
       isSquareAttackedByOthers(r,c,player){
-        const team=TEAMS[player];
+        // Free-for-all: every other colour is an enemy; eliminated players attack nothing.
         for(let rr=0;rr<14;rr++)for(let cc=0;cc<14;cc++){
           const p=this.piece(rr,cc);
-          if(p&&p.player!==player&&TEAMS[p.player]!==team&&!this.eliminated.has(p.player)){
+          if(p&&p.player!==player&&!this.eliminated.has(p.player)){
             const attacks=this.attackMoves(rr,cc);if(attacks.some(([tr,tc])=>tr===r&&tc===c))return true;
           }
         }
