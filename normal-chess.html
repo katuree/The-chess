@@ -14,7 +14,6 @@
     .mode-grid { display:grid; gap:14px; }
     .mode-card { border:0; border-radius:16px; padding:18px 20px; background:linear-gradient(135deg,#16b984,#08735f); color:#fff; cursor:pointer; text-align:center; font-size:1.2rem; font-weight:900; transition:transform .16s ease,filter .16s ease; }
     .mode-card.multi { background:linear-gradient(135deg,#376eff,#1944b8); }
-    .mode-card.quick { background:linear-gradient(135deg,#f6b343,#b56713); }
     .mode-card.room { background:linear-gradient(135deg,#7d5cff,#4729b8); }
     .mode-card:hover { transform:translateY(-3px); filter:brightness(1.08); }
     .top-nav { margin-bottom:14px; }
@@ -93,7 +92,6 @@
       <div class="mode-grid">
         <button id="normal-player-vs-ai-btn" class="mode-card single" type="button">Player vs AI</button>
         <button id="normal-local-pvp-btn" class="mode-card multi" type="button">Local PvP</button>
-        <button id="normal-quick-match-btn" class="mode-card quick" type="button">Quick Match</button>
         <button id="normal-room-btn" class="mode-card room" type="button">Room</button>
       </div>
     </div>
@@ -236,9 +234,8 @@
     const NORMAL_AI_DELAY=700;
     const PIECE_VALUES={pawn:100,knight:320,bishop:330,rook:500,queen:900,king:20000};
     const NORMAL_PEERJS_CDN='https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
-    const NORMAL_QUICK_MATCH_ROOM='thechess-normal-quick-match';
     let normalNetworkRole='offline', normalRoomPeer=null, normalRoomConn=null, normalHostConnections=[], normalRoomId='';
-    const game=new NormalChessGame(); window.NormalChess={game,NormalChessGame,render,startNormalGame,chooseNormalAiMove,serializeNormalGame,normalStatePacket,applyNormalRemoteState,hostNormalRoom,joinNormalRoom,quickNormalMatch,broadcastNormalState,sendNormalMoveRequest,connectNormalHostConn,startPrivateRoom,startNormalPrivateRoom,joinPrivateRoom};
+    const game=new NormalChessGame(); window.NormalChess={game,NormalChessGame,render,startNormalGame,chooseNormalAiMove,serializeNormalGame,normalStatePacket,applyNormalRemoteState,hostNormalRoom,joinNormalRoom,broadcastNormalState,sendNormalMoveRequest,connectNormalHostConn,startPrivateRoom,startNormalPrivateRoom,joinPrivateRoom};
     let normalPromotionFrom=null, normalPromotionTo=null;
 
     function coord(r,c){ return `${'abcdefgh'[c]}${8-r}`; }
@@ -286,7 +283,6 @@
     function sendNormalMoveRequest(fr,fc,tr,tc,promo=null){ if(normalNetworkRole==='guest' && normalRoomConn?.open) normalRoomConn.send({type:'move',fr,fc,tr,tc,promo}); }
     async function hostNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=code || new URLSearchParams(location.search).get('room') || `normalchess-${Math.random().toString(36).slice(2,8)}`; normalNetworkRole='host'; normalRoomPeer=new Peer(normalRoomId); normalRoomPeer.on('open',()=>{ render(); }); normalRoomPeer.on('connection',connectNormalHostConn); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); }); render(); }
     async function joinNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=(code || new URLSearchParams(location.search).get('room') || '').trim(); if(!normalRoomId){ updateNormalOnlineStatus('Missing room code.'); return; } normalNetworkRole='guest'; normalRoomPeer=new Peer(); normalRoomPeer.on('open',()=>{ normalRoomConn=normalRoomPeer.connect(normalRoomId,{reliable:true}); normalRoomConn.on('open',render); normalRoomConn.on('data',msg=>{ if(msg?.type==='state') applyNormalRemoteState(msg.state); else if(msg?.type==='move-rejected') updateNormalOnlineStatus(`Move rejected: ${msg.reason||'not your turn.'}`); else if(msg?.type==='start' && normalMode!=='multi'){ startNormalGame('multi'); } }); normalRoomConn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); }); normalRoomConn.on('close',()=>{ normalNetworkRole='offline'; render(); updateNormalOnlineStatus('Opponent disconnected.'); }); }); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); }); render(); }
-    async function quickNormalMatch(){ await loadNormalPeerJs(); normalRoomId=NORMAL_QUICK_MATCH_ROOM; normalNetworkRole='host'; normalRoomPeer=new Peer(NORMAL_QUICK_MATCH_ROOM); normalRoomPeer.on('open',()=>{ render(); }); normalRoomPeer.on('connection',connectNormalHostConn); normalRoomPeer.on('error',err=>{ if(err.type==='unavailable-id') joinNormalRoom(NORMAL_QUICK_MATCH_ROOM); else updateNormalOnlineStatus(`Quick match error: ${err.type||err.message}`); }); render(); }
     function startNormalGame(mode){
       normalMode=mode;
       aiThinking=false;
@@ -338,7 +334,6 @@
 
     bindClick('normal-player-vs-ai-btn',()=>startNormalGame('single'));
     bindClick('normal-local-pvp-btn',()=>startNormalGame('multi'));
-    bindClick('normal-quick-match-btn',()=>location.href='./normal-quick-match.html');
     bindClick('normal-room-btn',showNormalRoomScreen);
     bindClick('change-mode-link',showNormalModeMenu);
     function showNormalRoomScreen(){
@@ -406,24 +401,6 @@
       if(e.key.toLowerCase()==='n'){ aiThinking=false; game.newGame(); render(); }
     });
     render();
-    const normalParams=new URLSearchParams(location.search);
-    const onlineMode=normalParams.get('online');
-    const playerColor=decodeURIComponent(normalParams.get('color')||'');
-    if(onlineMode){ startNormalGame('multi'); if(onlineMode==='host') hostNormalRoom(normalParams.get('room')); else if(onlineMode==='guest') joinNormalRoom(normalParams.get('room')); else if(onlineMode==='quick') quickNormalMatch(); }
-    // Apply color override from room
-    if(playerColor){
-      const colorMap = {'white':'white','black':'black'};
-      const mapped = colorMap[playerColor] || playerColor;
-      if(mapped==='white'){
-        // Swap: guest gets white, host gets black
-        game.board=game.board.map((row,r)=>row.map((cell,c)=>{
-          if(cell && cell.player==='white') return {...cell,player:'black'};
-          if(cell && cell.player==='black') return {...cell,player:'white'};
-          return cell;
-        }));
-        game.turn=1; // Black (formerly White) goes first
-      }
-    }
     console.log('[Normal Chess] boot ok',{squares:document.querySelectorAll('.square').length,pieces:Array.from(document.querySelectorAll('.chess-piece')).length});
   })();
   </script>
