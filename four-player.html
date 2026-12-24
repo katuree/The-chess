@@ -339,6 +339,18 @@
         do{this.turn=(this.turn+1)%PLAYERS.length;}while(this.eliminated.has(this.current));
       }
       enemy(a,b){ return !!(a&&b&&a!==b); }
+      // Promotion by position: a pawn promotes when it reaches the far edge
+      // of the board for its colour. Yellow starts at row 12 and moves up
+      // (row decreases) to row 0. Green starts at row 1 and moves down to
+      // row 13. Red starts at col 12 and moves left to col 0. Blue starts
+      // at col 1 and moves right to col 13.
+      shouldPromote(player, row, col){
+        if(player==='yellow') return row<=0;
+        if(player==='green')  return row>=13;
+        if(player==='red')    return col<=0;
+        if(player==='blue')   return col>=13;
+        return false;
+      }
       emptyOrEnemy(r,c,player){ const p=this.piece(r,c);return !p||this.enemy(player,p.player); }
       cloneBoard(){ return this.board.map(row=>row.map(cell=>cell?{...cell}:null)); }
       restoreBoard(saved){ this.board=saved; }
@@ -542,8 +554,10 @@
           const isDouble=Math.abs(tr-fr)===2||Math.abs(tc-fc)===2;
           if(isDouble&&travel<=2){this.epRights[p.player]={type:'pawn',from:[fr,fc],to:[tr,tc]};}
         }
-        const needsPromotion=p.type==='pawn'&&travel>=6&&!promo;
-        if(needsPromotion){this.pendingPromotion={fr,fc,tr,tc,travel};return'promotion';}
+        // Promotion by position: a pawn promotes when it REACHES the far edge
+        // of the board for its colour (not after 6 moves).
+        const needsPromotion=p.type==='pawn'&&this.shouldPromote(p.player,tr,tc)&&!promo;
+        if(needsPromotion){this.pendingPromotion={fr,fc,tr,tc};return'promotion';}
         const moved={...p,type:promo||p.type,moved:true};if(p.type==='pawn')moved.travel=travel;
         this.set(tr,tc,moved);this.set(fr,fc,null);
         if(epCaptured)this.set(...epSquare,null);
@@ -708,12 +722,11 @@
       if(networkRole==='guest'){
         // Promotion: the guest chooses the piece locally, then sends it.
         // This covers BOTH quiet moves and captures: a pawn reaching the
-        // promotion row must open the picker whether or not the destination
-        // square is occupied. (Requiring an empty destination here meant a
-        // capture-promotion sent promo:null and the host rejected it with
-        // "Promotion piece not specified.")
-        if(p.type==='pawn'&&(p.travel||0)+1>=6){
-          game.pendingPromotion={fr,fc,tr,tc,travel:(p.travel||0)+1};
+        // Promotion by position: the picker must open when the pawn reaches
+        // the far edge for its colour, whether or not the destination square
+        // is occupied (capture-promotion).
+        if(p.type==='pawn'&&game.shouldPromote(p.player,tr,tc)){
+          game.pendingPromotion={fr,fc,tr,tc};
           showPromotion();game.selected=null;game.targets=[];render();return false;
         }
         if(roomConn&&roomConn.open){
@@ -783,7 +796,7 @@
       for(const move of moves){
         const[fr,fc]=move.from,[tr,tc]=move.to;
         const piece=game.piece(fr,fc),captured=game.piece(tr,tc);
-        const promotes=piece?.type==='pawn'&&((piece.travel||0)+1)>=6;
+        const promotes=piece?.type==='pawn'&&game.shouldPromote(piece.player,tr,tc);
         const centerDistance=Math.abs(tr-6.5)+Math.abs(tc-6.5);
         let score=(captured?PIECE_VALUES[captured.type]||0:0)+(promotes?PIECE_VALUES.queen-PIECE_VALUES.pawn:0)-centerDistance;
         if(captured?.type==='king')score+=5000;score+=Math.random()*8;
@@ -792,7 +805,7 @@
       }
       const pick=best[Math.floor(Math.random()*best.length)];
       const p=game.piece(pick.from[0],pick.from[1]);
-      return{...pick,promo:p?.type==='pawn'&&((p.travel||0)+1)>=6?'queen':null};
+      return{...pick,promo:p?.type==='pawn'&&game.shouldPromote(p.player,pick.to[0],pick.to[1])?'queen':null};
     }
     function performAiTurn(){
       if(!isAiTurn()){aiThinking=false;return;}const player=game.current;const move=chooseAiMove(player);aiThinking=false;

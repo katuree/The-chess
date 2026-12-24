@@ -693,20 +693,23 @@ function testTask6(next) {
           // travel 5 that can capture a green knight and promote. Red's DIR is
           // [0,-1], so a red pawn at (6,6) captures diagonally to (5,5)/(7,5);
           // the knight sits on (5,5) and the pawn lands there -> promotion by
-          // capture (travel 5 + 1 = 6).
+          // capture. Under the OLD rule (travel>=6) this was (6,5)+1=6; under
+          // the NEW positional rule a red pawn promotes at col<=0, so we place
+          // the pawn at (6,1) capturing a knight at (5,0) — col 0 is the far
+          // edge for red.
           assert.strictEqual(hostGame.move(12, 3, 10, 3), true, 'Yellow opening move must be legal');
           assert.strictEqual(hostGame.current, 'red', 'Turn is red after yellow moves');
-          hostGame.board[6][6] = { player: 'red', type: 'pawn', moved: true, travel: 5 };
-          hostGame.board[5][5] = { player: 'green', type: 'knight', moved: true };
+          hostGame.board[6][1] = { player: 'red', type: 'pawn', moved: true, travel: 5 };
+          hostGame.board[5][0] = { player: 'green', type: 'knight', moved: true };
           hostApi.broadcastState();
           // The relay delivered the state to the guest automatically.
           assert.strictEqual(guestGame.current, 'red', 'Guest turn is red after the relayed state');
-          assert.strictEqual(guestGame.piece(6, 6).type, 'pawn', 'Guest sees the red pawn');
-          assert.strictEqual(guestGame.piece(5, 5).type, 'knight', 'Guest sees the green knight');
+          assert.strictEqual(guestGame.piece(6, 1).type, 'pawn', 'Guest sees the red pawn');
+          assert.strictEqual(guestGame.piece(5, 0).type, 'knight', 'Guest sees the green knight');
 
-          // THE GUEST'S MOVE through the real code path: red pawn (6,6)
-          // captures the green knight at (5,5).
-          guestApi.sync.attemptMove(6, 6, 5, 5);
+          // THE GUEST'S MOVE through the real code path: red pawn (6,1)
+          // captures the green knight at (5,0).
+          guestApi.sync.attemptMove(6, 1, 5, 0);
 
           // Before the fix: the capture destination is not empty, so the
           // promotion branch is skipped; the guest sends promo:null and the
@@ -735,17 +738,17 @@ function testTask6(next) {
           assert.strictEqual(promoMove.promo, 'queen',
             'Guest must send promo=queen for the capture-promotion');
           assert.strictEqual(promoMove.fr, 6);
-          assert.strictEqual(promoMove.fc, 6);
+          assert.strictEqual(promoMove.fc, 1);
           assert.strictEqual(promoMove.tr, 5);
-          assert.strictEqual(promoMove.tc, 5);
+          assert.strictEqual(promoMove.tc, 0);
 
           // The relay delivered the move into the host's REAL 'move' handler,
           // which applied it with promo='queen' and broadcast the new state,
           // which the relay delivered back into the guest's real 'data'
           // handler (applyRemoteState). Both boards must now show the queen.
-          assert.strictEqual(hostGame.piece(5, 5).type, 'queen',
+          assert.strictEqual(hostGame.piece(5, 0).type, 'queen',
             'Host board must show a queen at the promotion square');
-          assert.strictEqual(guestGame.piece(5, 5).type, 'queen',
+          assert.strictEqual(guestGame.piece(5, 0).type, 'queen',
             'Guest board must show a queen at the promotion square');
           assert.strictEqual(hostConn.sent.some(m => m.type === 'move-rejected'), false,
             'No move rejection after the promotion completes');
