@@ -439,10 +439,11 @@
             // Checkmate points: the player whose move put this king in check
             // (gaveCheckBy) gets 20, once, stored on the triggering move's
             // log entry so it survives later moves, reaches guests, and is
-            // removed by Undo.
+            // removed by Undo. Clear ONLY this player's gaveCheckBy entry —
+            // other players' check records must survive.
             const checker=this.gaveCheckBy&&this.gaveCheckBy[player];
             if(checker){const e=this.log[this.log.length-1];if(e)e.award={to:checker,points:20};}
-            this.gaveCheckBy={};
+            if(this.gaveCheckBy)delete this.gaveCheckBy[player];
             if(this.activePlayers().length<=1){this.gameOver=true;this.winner=this.activePlayers()[0]||null;return;}
             this.gameOver=false;this.advanceTurn();
           } else {this.checkPlayer=player;this.gameOver=false;}
@@ -595,10 +596,13 @@
           this.log.push({player:p.player,text:'O-O',from:[fr,fc],to:castle.kingTo,rookFrom:[tr,tc],rookTo:castle.rookTo,captured:null,promo:null,castle:true,kingBefore:castle.king,rookBefore:castle.rook,eliminatedBefore,epRightsBefore,positionHistoryBefore,quietMoveStreakBefore});
           this.lastMove={from:[fr,fc],to:castle.kingTo};this.advanceTurn();this.moveCount++;this.quietMove(p.player,false);
           // Keep a 50-move draw (or any draw quietMove just declared) across
-          // updateCheckState(), exactly like the normal-move branch.
+          // updateCheckState(), but ONLY when there is no winner — a win
+          // beats a draw.
           const drawJustDeclared=this.draw;
+          const winnerBefore=this.winner;
           this.updateCheckState();
-          if(drawJustDeclared){this.gameOver=true;this.draw=drawJustDeclared;}
+          if(drawJustDeclared&&!winnerBefore&&!this.winner){this.gameOver=true;this.draw=drawJustDeclared;}
+          else this.draw=drawJustDeclared?null:this.draw;
           if(!this.gameOver)this.recordPositionAndCheckThreefold();playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':'move');return true;
         }
         if(!this.moves(fr,fc).some(([r,c])=>r===tr&&c===tc))return false;
@@ -667,8 +671,11 @@
         // streak; otherwise the streak grows by one.
         this.quietMove(p.player,!!(captured||epCaptured)||p.type==='pawn');
         const drawJustDeclared=this.draw;
+        const winnerBefore=this.winner;
         this.updateCheckState();
-        if(drawJustDeclared){this.gameOver=true;this.draw=drawJustDeclared;}
+        // Restore the draw ONLY when there is no winner — a win beats a draw.
+        if(drawJustDeclared&&!winnerBefore&&!this.winner){this.gameOver=true;this.draw=drawJustDeclared;}
+        else this.draw=drawJustDeclared?null:this.draw;
         // Checkmate points (Task 8): remember whose move put each king in
         // check. updateCheckState() only evaluates the CURRENT player, and
         // the turn has already advanced past the mover, so check directly

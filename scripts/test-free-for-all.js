@@ -541,6 +541,94 @@ check('Test 15 — win beats draw; castling keeps a 50-move draw', () => {
   assert.ok(g2.gameOver, 'game must be over after the 50-move draw on a castle');
 });
 
+// ---------------------------------------------------------------------------
+// Test 16: restore a 50-move draw ONLY when there is no winner, in both
+// branches of move(). A win beats a draw: if the move that hits the 50-move
+// limit also ends the game (last player eliminated), the winner stands and
+// no draw is recorded.
+// ---------------------------------------------------------------------------
+check('Test 16 — 50-move draw only when there is no winner (both branches)', () => {
+  // Normal branch: only yellow and red remain (green+blue already out).
+  // Yellow's move captures the red king — the game ends with yellow as
+  // winner. The streak is one below the limit; the capture resets it, but
+  // the point is the winner stands and NO draw is recorded.
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king',  moved: false },
+    '0,4':  { player: 'red',    type: 'king',  moved: false },
+    '2,6':  { player: 'yellow', type: 'queen', moved: false },
+  }, { turn: 0, eliminated: ['green', 'blue'] });
+  g.quietMoveStreak = 99; // 50 x 2 players = 100 limit; one below
+  assert.ok(g.move(2, 6, 0, 4), 'the king capture must be accepted');
+  assert.strictEqual(g.winner, 'yellow', 'yellow must win when red is the last opponent captured');
+  assert.strictEqual(g.draw, null, 'a win must NOT be recorded as a draw (normal branch)');
+  assert.ok(g.gameOver, 'game must be over');
+
+  // Castling branch: a winner is already decided; the castle hits the
+  // 50-move limit. The draw must NOT overwrite the winner.
+  const g2 = gameWith({
+    '13,7': { player: 'yellow', type: 'king',  moved: false },
+    '13,10': { player: 'yellow', type: 'rook', moved: false },
+    '0,4':  { player: 'red',    type: 'king',  moved: false },
+    '0,6':  { player: 'green',  type: 'king',  moved: false },
+    '6,0':  { player: 'blue',   type: 'king',  moved: false },
+  }, { turn: 0 });
+  g2.quietMoveStreak = 199; // 50 x 4 = 200 limit
+  g2.gameOver = true; g2.winner = 'yellow'; // a winner is already decided
+  assert.ok(g2.castleInfo(13, 7, 13, 10), 'castling must be available');
+  g2.move(13, 7, 13, 10);
+  assert.strictEqual(g2.winner, 'yellow', 'the winner must survive the castle');
+  assert.strictEqual(g2.draw, null, 'a win must NOT be recorded as a draw (castling branch)');
+});
+
+// ---------------------------------------------------------------------------
+// Test 17: after a checkmate, clear ONLY that player's gaveCheckBy entry —
+// not all of them. If two players are in check and one is mated, the other
+// player's gaveCheckBy entry must survive.
+// ---------------------------------------------------------------------------
+check('Test 17 — after checkmate, only the mated player\'s gaveCheckBy is cleared', () => {
+  // Two independent check situations:
+  // 1. Yellow rook (5,9)->(5,6) checks green king (0,6) along column 6.
+  // 2. Red rook (10,9)->(10,8) checks blue king (0,8) along column 8.
+  // Green is mated first (red's move covers green's escapes); yellow's
+  // award fires and green's gaveCheckBy clears. Blue's gaveCheckBy (red)
+  // must survive.
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king',  moved: false },
+    '5,9':  { player: 'yellow', type: 'rook',  moved: false },
+    '10,9': { player: 'red',    type: 'rook',  moved: false },
+    '0,4':  { player: 'red',    type: 'king',  moved: false },
+    '0,6':  { player: 'green',  type: 'king',  moved: false },
+    '0,8':  { player: 'blue',   type: 'king',  moved: false },
+  }, { turn: 0 });
+
+  // Move 1: yellow rook (5,9)->(5,6) checks green along column 6.
+  // Green escapes: (1,6),(1,7) — not mate yet.
+  const r1 = g.move(5,9,5,6);
+  assert(r1 === true, 'yellow rook move to check green must succeed');
+  assert(g.gaveCheckBy && g.gaveCheckBy.green === 'yellow',
+    'green must be marked as checked by yellow');
+
+  // Move 2: red rook (10,9)->(10,8) checks blue along column 8.
+  // Blue escapes: (1,8),(1,9) — not mate yet.
+  const r2 = g.move(10,9,10,8);
+  assert(r2 === true, 'red rook move to check blue must succeed');
+  assert(g.gaveCheckBy && g.gaveCheckBy.blue === 'red',
+    'blue must be marked as checked by red');
+
+  // Move 3: red king (0,4)->(1,5) — covers green's escape (1,6).
+  // Green is now mated (rook at 5,6 covers column 6; red king covers (1,6)).
+  // Yellow's award fires, green's gaveCheckBy clears.
+  // Blue's gaveCheckBy (red) must survive.
+  g.turn = 1; // force red's turn for the test
+  const r3 = g.move(0,4,1,5);
+  assert(r3 === true, 'red king move to mate green must succeed');
+  assert(g.eliminated.has('green'), 'green must be eliminated (mated)');
+  assert(g.gaveCheckBy && g.gaveCheckBy.green === undefined,
+    'green gaveCheckBy must be cleared after mate');
+  assert(g.gaveCheckBy && g.gaveCheckBy.blue === 'red',
+    'blue gaveCheckBy must survive — only the mated player\'s entry clears');
+});
+
 if (failures > 0) {
   console.error('\n' + failures + ' free-for-all test(s) FAILED');
   process.exit(1);
