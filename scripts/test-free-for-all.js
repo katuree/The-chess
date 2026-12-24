@@ -507,6 +507,40 @@ check('Test 14 — king capture: immediate elimination, capturer gets 20', () =>
   assert.strictEqual(g2.winner, 'yellow', 'yellow must be the winner');
 });
 
+// ---------------------------------------------------------------------------
+// Test 15: a win beats a draw — if one player remains, set winner and NO
+// draw. Also: the castling branch of move() must keep a 50-move draw
+// (updateCheckState currently resets gameOver).
+// ---------------------------------------------------------------------------
+check('Test 15 — win beats draw; castling keeps a 50-move draw', () => {
+  // One player remains: winner set, no draw.
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king', moved: false },
+    '0,4':  { player: 'red',    type: 'king', moved: false },
+    '0,6':  { player: 'green',  type: 'king', moved: false },
+    '6,0':  { player: 'blue',   type: 'king', moved: false },
+  }, { turn: 0, eliminated: ['red', 'green', 'blue'] });
+  g.updateCheckState();
+  assert.strictEqual(g.gameOver, true, 'game must be over when one player remains');
+  assert.strictEqual(g.winner, 'yellow', 'yellow must be the winner');
+  assert.strictEqual(g.draw, null, 'a win must NOT be recorded as a draw');
+
+  // Castling branch keeps a 50-move draw: set the streak one below the
+  // limit, castle, and the draw must survive updateCheckState().
+  const g2 = gameWith({
+    '13,7': { player: 'yellow', type: 'king', moved: false },
+    '13,10': { player: 'yellow', type: 'rook', moved: false },
+    '0,4':  { player: 'red',    type: 'king', moved: false },
+    '0,6':  { player: 'green',  type: 'king', moved: false },
+    '6,0':  { player: 'blue',   type: 'king', moved: false },
+  }, { turn: 0 });
+  g2.quietMoveStreak = 199; // 50 x 4 players = 200 limit
+  assert.ok(g2.castleInfo(13, 7, 13, 10), 'castling must be available');
+  assert.strictEqual(g2.move(13, 7, 13, 10), true, 'the castle must be accepted');
+  assert.strictEqual(g2.draw, 'fifty-move-rule', 'castling must keep the 50-move draw');
+  assert.ok(g2.gameOver, 'game must be over after the 50-move draw on a castle');
+});
+
 if (failures > 0) {
   console.error('\n' + failures + ' free-for-all test(s) FAILED');
   process.exit(1);

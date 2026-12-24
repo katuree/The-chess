@@ -593,7 +593,13 @@
           const positionHistoryBefore=this.positionHistory.slice();
           const quietMoveStreakBefore=this.quietMoveStreak||0;
           this.log.push({player:p.player,text:'O-O',from:[fr,fc],to:castle.kingTo,rookFrom:[tr,tc],rookTo:castle.rookTo,captured:null,promo:null,castle:true,kingBefore:castle.king,rookBefore:castle.rook,eliminatedBefore,epRightsBefore,positionHistoryBefore,quietMoveStreakBefore});
-          this.lastMove={from:[fr,fc],to:castle.kingTo};this.advanceTurn();this.moveCount++;this.quietMove(p.player,false);this.updateCheckState();if(!this.gameOver)this.recordPositionAndCheckThreefold();playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':'move');return true;
+          this.lastMove={from:[fr,fc],to:castle.kingTo};this.advanceTurn();this.moveCount++;this.quietMove(p.player,false);
+          // Keep a 50-move draw (or any draw quietMove just declared) across
+          // updateCheckState(), exactly like the normal-move branch.
+          const drawJustDeclared=this.draw;
+          this.updateCheckState();
+          if(drawJustDeclared){this.gameOver=true;this.draw=drawJustDeclared;}
+          if(!this.gameOver)this.recordPositionAndCheckThreefold();playSound(this.gameOver||this.checkmatePlayer?'mate':this.checkPlayer?'check':'move');return true;
         }
         if(!this.moves(fr,fc).some(([r,c])=>r===tr&&c===tc))return false;
         // En passant: the target square is the skipped square (empty); the captured pawn
