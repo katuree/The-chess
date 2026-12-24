@@ -1211,7 +1211,7 @@
     document.getElementById('lobby-host-btn').addEventListener('click',()=>{unlockAudio();lobbyHost();});
     document.getElementById('lobby-local-btn').addEventListener('click',()=>{unlockAudio();showGameScreen();gameMode='local';restartForMode();});
     document.getElementById('lobby-start-btn').addEventListener('click',()=>{
-      if(handleHostStart()){showGameScreen();restartForMode();}
+      if(handleHostStart()){showGameScreen();gameMode='room';restartForMode();}
     });
     document.getElementById('lobby-copy-btn').addEventListener('click',()=>{
       if(!roomId)return;

@@ -92,9 +92,24 @@ const windowStub = {
   AudioContext: undefined, webkitAudioContext: undefined,
   Peer: FakePeer, URLSearchParams,
 };
+// Controlled timers: the AI scheduler uses setTimeout(hostAiTurn, AI_DELAY).
+// Tests swap the SANDBOX's setTimeout for one that records the callback so
+// they can run it deterministically instead of waiting (or hanging) on a
+// real 950ms timer. The test file itself keeps the real setTimeout for
+// draining the async lobbyHost() microtask.
+let scheduled = [];
+function fakeSetTimeout(fn, ms) { scheduled.push({ fn, ms }); return scheduled.length; }
+function flushAiTurns() {
+  let guard = 0;
+  while (scheduled.length && guard++ < 100) {
+    const job = scheduled.shift();
+    job.fn();
+  }
+}
 const sandbox = {
   window: windowStub, document: documentStub, location: windowStub.location,
-  URLSearchParams, setTimeout, clearTimeout, setInterval, clearInterval,
+  URLSearchParams, setTimeout: fakeSetTimeout, clearTimeout: () => {},
+  setInterval: () => 0, clearInterval: () => {},
   console, Promise, Peer: FakePeer,
 };
 sandbox.globalThis = sandbox;
@@ -126,7 +141,7 @@ function lastMsgOf(conn, type) {
 // Fix: call renderHostLobby() after a successful join (also after a guest
 // leaves and after a guest changes colour).
 // ---------------------------------------------------------------------------
-function testTask1() {
+function testTask1(next) {
   startHostFlow();
 
   setTimeout(() => {
@@ -184,7 +199,84 @@ function testTask1() {
         'Start stays enabled after a guest changes colour');
 
       console.log('PASS: Test 1 — Start Game enabled after a guest joins, redrawn after leave and colour change');
-      finish();
+      next();
+    } catch (e) {
+      console.error('FAIL: ' + e.message);
+      process.exit(1);
+    }
+  }, 0);
+}
+
+// ---------------------------------------------------------------------------
+// TASK 2: Computer never moves in online games.
+// Cause: the lobby-start-btn handler never sets gameMode = 'room', so
+// isHostAiTurn() is always false on the host and the computer never moves
+// the seats no human controls.
+// Fix: set gameMode = 'room' before restartForMode() in that handler.
+// Test: host is yellow, one guest is red; after the host (yellow) and the
+// guest (red) each make one move, the computer must play green and blue.
+// Timers are controlled (fakeSetTimeout) so the test never hangs.
+// ---------------------------------------------------------------------------
+function testTask2(next) {
+  // Fresh page load: re-run the script in a new sandbox so lobby state and
+  // the game are pristine.
+  scheduled = [];
+  peerInstances = [];
+  for (const k of Object.keys(elements)) delete elements[k];
+  vm.runInContext(script, sandbox);
+  const api2 = sandbox.window.FourHandedChess;
+  const game2 = api2.game;
+
+  startHostFlow();
+
+  setTimeout(() => {
+    try {
+      const peer = peerInstances[peerInstances.length - 1];
+      assert.ok(peer, 'A Peer instance must have been created by lobbyHost()');
+
+      // Host is yellow (registered by lobbyHost). One guest joins as red.
+      const guestConn = makeFakeConn('guest-task2');
+      peer.emit('connection', guestConn);
+      guestConn.emit('open');
+      guestConn.emit('data', { type: 'join', name: 'Alice', preferred: 'red' });
+      const assigned = lastMsgOf(guestConn, 'color-assigned');
+      assert.ok(assigned, 'Guest must receive a colour-assigned message');
+      assert.strictEqual(assigned.color, 'red', 'Guest is red');
+
+      // Start the game through the REAL button (never setGameMode directly).
+      const startBtn = documentStub.getElementById('lobby-start-btn');
+      assert.strictEqual(startBtn.disabled, false, 'Start must be enabled with 1 guest');
+      startBtn.click();
+
+      // Yellow (host) moves first: pawn (12,3) -> (10,3).
+      assert.strictEqual(game2.current, 'yellow', 'Turn starts at yellow');
+      assert.strictEqual(game2.move(12, 3, 10, 3), true, 'Yellow pawn move must be legal');
+      api2.broadcastState();
+
+      // Red (guest) moves: pawn (5,12) -> (5,10) double move.
+      assert.strictEqual(game2.current, 'red', 'Turn is red after yellow moves');
+      assert.strictEqual(game2.move(5, 12, 5, 10), true, 'Red pawn double move must be legal');
+      api2.broadcastState();
+
+      // Now it is green's turn. Green and blue have no human players, so the
+      // computer must move them on the host.
+      assert.strictEqual(game2.current, 'green', 'Turn is green after red moves');
+      assert.strictEqual(api2.sync.isHostAiTurn(), true,
+        'Host must treat the uncontrolled green seat as a computer turn');
+
+      const mcBefore = game2.moveCount;
+      api2.sync.scheduleHostAiTurn();
+      flushAiTurns(); // run the recorded AI timer callback(s) deterministically
+
+      assert.ok(game2.moveCount > mcBefore,
+        'The computer must move green (moveCount advanced past ' + mcBefore + ')');
+      assert.notStrictEqual(game2.current, 'green', 'Turn must advance past green');
+      // The chain must continue while blue is also uncontrolled.
+      assert.ok(game2.moveCount >= mcBefore + 2,
+        'The computer must chain into blue as well (moveCount >= ' + (mcBefore + 2) + ')');
+
+      console.log('PASS: Test 2 — computer moves green and blue in an online game after Start');
+      next();
     } catch (e) {
       console.error('FAIL: ' + e.message);
       process.exit(1);
@@ -200,4 +292,4 @@ function finish() {
   process.exit(0);
 }
 
-testTask1();
+testTask1(() => testTask2(finish));
