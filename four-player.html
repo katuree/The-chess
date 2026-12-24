@@ -642,12 +642,20 @@
         }
         if(captured)this.captured.push(captured);
         if(epCaptured)this.captured.push(epCaptured);
+        // King capture: capturing a king eliminates that player immediately
+        // and gives the capturer 20. If one player remains, the game ends.
+        let kingCaptured=null;
+        for(const pc of [captured,epCaptured]){
+          if(pc&&pc.type==='king'){kingCaptured=pc;this.eliminated.add(pc.player);}
+        }
         // Snapshot the draw bookkeeping with the log entry so undo() can
         // restore it (position history + quiet-move counters), exactly like
         // eliminatedBefore / epRightsBefore.
         const positionHistoryBefore=this.positionHistory.slice();
         const quietMoveStreakBefore=this.quietMoveStreak||0;
         this.log.push({player:p.player,text:this.notation(p,fr,fc,tr,tc,captured||epCaptured,promo),from:[fr,fc],to:[tr,tc],captured:captured||epCaptured,epCaptured,epSquare,promo,before:{...p},after:{...moved},eliminatedBefore,epRightsBefore,positionHistoryBefore,quietMoveStreakBefore});
+        // King capture award: the capturer gets 20, stored on this log entry.
+        if(kingCaptured)this.log[this.log.length-1].award={to:p.player,points:20};
         this.lastMove={from:[fr,fc],to:[tr,tc]};this.advanceTurn();this.moveCount++;this.pendingPromotion=null;
         // Draws (Task 8): a capture or ANY pawn move resets the 50-move
         // streak; otherwise the streak grows by one.

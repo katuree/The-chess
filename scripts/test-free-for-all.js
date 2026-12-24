@@ -470,6 +470,43 @@ check('Test 13 — checkmate points: the checker gets 20, stored in game.log', (
     'undo must remove the checkmate award');
 });
 
+// ---------------------------------------------------------------------------
+// Test 14: king capture — capturing a king eliminates that player
+// immediately and gives the capturer 20. If one player remains, the game
+// ends with that player as winner.
+// ---------------------------------------------------------------------------
+check('Test 14 — king capture: immediate elimination, capturer gets 20', () => {
+  // Yellow queen at (2,6) captures the red king at (0,4) diagonally
+  // ((2,6)->(1,5)->(0,4)). Red is eliminated immediately, yellow gets 20.
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king',  moved: false },
+    '0,4':  { player: 'red',    type: 'king',  moved: false },
+    '0,6':  { player: 'green',  type: 'king',  moved: false },
+    '6,0':  { player: 'blue',   type: 'king',  moved: false },
+    '2,6':  { player: 'yellow', type: 'queen', moved: false },
+  }, { turn: 0 });
+  // The king must be capturable: rawMoves must offer (0,4).
+  const qMoves = g.rawMoves(2, 6);
+  assert.ok(qMoves.some(([r, c]) => r === 0 && c === 4),
+    'yellow queen must be able to capture the red king');
+  assert.ok(g.move(2, 6, 0, 4), 'the king capture must be accepted');
+  assert.ok(g.eliminated.has('red'), 'red must be eliminated immediately on king capture');
+  const entry = g.log[g.log.length - 1];
+  assert.ok(entry.award && entry.award.to === 'yellow' && entry.award.points === 20,
+    'the capturer must get 20 for capturing the king');
+  assert.strictEqual(g.piece(0, 4).player, 'yellow', 'yellow queen lands on (0,4)');
+  assert.ok(!g.gameOver || g.winner === 'yellow', 'game continues or yellow wins');
+  // If only one player remains after the capture, the game ends.
+  const g2 = gameWith({
+    '13,7': { player: 'yellow', type: 'king',  moved: false },
+    '0,4':  { player: 'red',    type: 'king',  moved: false },
+    '2,6':  { player: 'yellow', type: 'queen', moved: false },
+  }, { turn: 0, eliminated: ['green', 'blue'] });
+  assert.ok(g2.move(2, 6, 0, 4), 'the king capture must be accepted');
+  assert.strictEqual(g2.gameOver, true, 'game must end when one player remains');
+  assert.strictEqual(g2.winner, 'yellow', 'yellow must be the winner');
+});
+
 if (failures > 0) {
   console.error('\n' + failures + ' free-for-all test(s) FAILED');
   process.exit(1);
