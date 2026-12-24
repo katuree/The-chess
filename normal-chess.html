@@ -98,6 +98,28 @@
       </div>
     </div>
   </section>
+  <section id="normal-room-screen" class="mode-menu hidden">
+    <div class="menu-panel">
+      <nav class="top-nav"><a href="./index.html">← Choose Game</a> · <a href="#" id="room-back-link">← Back</a></nav>
+      <div class="mode-grid">
+        <div class="section">
+          <h3>Private Room</h3>
+          <button id="host-room-btn" class="mode-card room" type="button">Host Room</button>
+          <div id="room-code-display" class="hidden" style="margin-top:12px;">
+            <p style="margin-bottom:8px;">Room Code: <span id="room-code" style="font-size:1.6rem;font-weight:900;color:#ffe45c;letter-spacing:2px;"></span></p>
+            <p id="room-status" style="opacity:.8;">Waiting for opponent...</p>
+            <button id="start-game-btn" class="mode-card" type="button" disabled>Start Game</button>
+          </div>
+        </div>
+        <div class="section">
+          <h3>Join Room</h3>
+          <input id="room-code-input" type="text" placeholder="Enter room code" style="width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.3);color:#fff;font-size:1rem;margin-bottom:10px;" />
+          <button id="join-room-btn" class="mode-card multi" type="button">Join Room</button>
+          <p id="join-status" style="margin-top:8px;opacity:.8;"></p>
+        </div>
+      </div>
+    </div>
+  </section>
   <div id="normal-game-screen" class="game-container hidden">
     <nav class="top-nav"><a href="./index.html">← Choose Game</a> · <a href="./four-player.html">4 Player Chess</a> · <a href="#" id="change-mode-link">Change Mode</a></nav>
     <header class="game-header"><h1>Normal Chess</h1><div class="turn-indicator"><span id="current-player-name">White</span>'s Turn <span id="turn-counter">Move: 1</span></div></header>
@@ -312,8 +334,61 @@
     bindClick('normal-player-vs-ai-btn',()=>startNormalGame('single'));
     bindClick('normal-local-pvp-btn',()=>startNormalGame('multi'));
     bindClick('normal-quick-match-btn',()=>location.href='./normal-quick-match.html');
-    bindClick('normal-room-btn',()=>location.href='./normal-room.html');
+    bindClick('normal-room-btn',showNormalRoomScreen);
     bindClick('change-mode-link',showNormalModeMenu);
+    function showNormalRoomScreen(){
+      document.getElementById('normal-mode-menu').classList.add('hidden');
+      document.getElementById('normal-game-screen').classList.add('hidden');
+      document.getElementById('normal-room-screen').classList.remove('hidden');
+    }
+    function hideNormalRoomScreen(){
+      document.getElementById('normal-room-screen').classList.add('hidden');
+      document.getElementById('normal-mode-menu').classList.remove('hidden');
+    }
+    function generateRoomCode(){ return 'nc-' + Math.random().toString(36).slice(2,8); }
+    async function startPrivateRoom(){
+      const code = generateRoomCode();
+      document.getElementById('room-code').textContent = code;
+      document.getElementById('room-code-display').classList.remove('hidden');
+      document.getElementById('room-status').textContent = 'Waiting for opponent...';
+      document.getElementById('start-game-btn').disabled = true;
+      await hostNormalRoom(code);
+      updateRoomStatus();
+    }
+    function updateRoomStatus(){
+      const hasGuest = normalHostConnections.some(c=>c.open);
+      document.getElementById('start-game-btn').disabled = !hasGuest;
+      document.getElementById('room-status').textContent = hasGuest ? 'Opponent connected! Ready to start.' : 'Waiting for opponent...';
+    }
+    function startNormalPrivateRoom(){
+      if(!normalHostConnections.some(c=>c.open)) return;
+      startNormalGame('multi');
+      const packet={type:'start'};
+      for(const conn of normalHostConnections.filter(c=>c.open)) conn.send(packet);
+      broadcastNormalState();
+    }
+    function joinPrivateRoom(){
+      const code = document.getElementById('room-code-input').value.trim();
+      if(!code){ document.getElementById('join-status').textContent = 'Enter a room code.'; return; }
+      document.getElementById('join-status').textContent = 'Connecting...';
+      joinNormalRoom(code);
+      // Guest waits on room screen until host sends 'start' via conn data handler.
+      // joinNormalRoom's on('data') already handles state/move-rejected; we add start handling here.
+      const checkStart = setInterval(()=>{
+        if(normalNetworkRole==='guest' && normalRoomConn?.open){
+          clearInterval(checkStart);
+          normalRoomConn.on('data', msg=>{
+            if(msg?.type==='start' && !normalMode){
+              startNormalGame('multi');
+            }
+          });
+        }
+      }, 200);
+    }
+    bindClick('host-room-btn', startPrivateRoom);
+    bindClick('join-room-btn', joinPrivateRoom);
+    bindClick('start-game-btn', startNormalPrivateRoom);
+    bindClick('room-back-link', hideNormalRoomScreen);
     bindClick('new-game-btn',()=>{
       aiThinking=false;
       game.newGame();
