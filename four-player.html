@@ -263,6 +263,7 @@
         </div>
       </div>
       <aside class="game-sidebar">
+        <section class="sidebar-section"><h3>Scores</h3><div id="score-panel" class="score-panel"></div></section>
         <section class="sidebar-section"><h3>Captured Pieces</h3><div id="captured-pieces" class="captured-list"></div></section>
         <section class="sidebar-section"><h3>Move Log</h3><div id="move-log" class="move-log"></div></section>
         <section class="sidebar-section"><h3>Game Status</h3><div id="game-status" class="game-status">Loading game...</div></section>
@@ -678,6 +679,19 @@
       const name=document.getElementById('current-player-name');name.textContent=cap(game.current);name.className=game.current;
       document.getElementById('turn-counter').textContent=`Move: ${Math.floor(game.moveCount/4)+1}`;
       document.getElementById('captured-pieces').innerHTML=game.captured.map(p=>`<span class="captured-piece piece-${p.player}" title="${p.player} ${p.type}">${iconFor(p.type)}</span>`).join('');
+      // Score panel: points for EACH player from game.log.
+      // pawn 1, knight 3, bishop 5, rook 5, queen 9, checkmate 20 (to the player whose move caused it).
+      const scores={yellow:0,red:0,green:0,blue:0};
+      for(const entry of game.log){
+        if(entry.captured){
+          const value={pawn:1,knight:3,bishop:5,rook:5,queen:9}[entry.captured.type]||0;
+          scores[entry.player]+=value;
+        }
+        if(entry.player===game.checkmatePlayer){
+          scores[entry.player]+=20;
+        }
+      }
+      document.getElementById('score-panel').innerHTML=Object.entries(scores).map(([player,score])=>`<div class="score-row"><span style="color:${COLORS[player]}">${cap(player)}</span><span>${score}</span></div>`).join('');
       document.getElementById('move-log').innerHTML=game.log.map((m,i)=>`<div class="move-row"><span>${Math.floor(i/4)+1}.</span><span style="color:${COLORS[m.player]}">${cap(m.player)}</span><span>${m.text}</span></div>`).join('');
       const status=document.getElementById('game-status');status.className='game-status';
       const eliminatedList=[...game.eliminated].map(cap).join(', ');

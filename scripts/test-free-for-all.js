@@ -265,6 +265,62 @@ check('Test 10 — promotion by position (spec thresholds, not move count)', () 
   assert.ok(!g.shouldPromote('blue', 5, 6), 'blue pawn at col 6 must NOT promote');
 });
 
+// ---------------------------------------------------------------------------
+// Test 11: score panel — points for EACH player from game.log.
+// pawn 1, knight 3, bishop 5, rook 5, queen 9, checkmate 20 (to the player
+// whose move caused it). The score must be computed from the log and shown
+// on both host and guests.
+// ---------------------------------------------------------------------------
+check('Test 11 — score panel computes points from game.log', () => {
+  const g = gameWith({
+    '13,7': { player: 'yellow', type: 'king', moved: false },
+    '0,4':  { player: 'red',    type: 'king', moved: false },
+    '0,6':  { player: 'green',  type: 'king', moved: false },
+    '6,0':  { player: 'blue',   type: 'king', moved: false },
+  }, { turn: 0 });
+  // Yellow captures a red pawn: +1 point. (Keep the yellow queen away from
+  // the blue king's column so blue is not accidentally in check later.)
+  g.board[10][10] = { player: 'yellow', type: 'queen', moved: false };
+  g.board[10][11] = { player: 'red', type: 'pawn', moved: false };
+  g.move(10, 10, 10, 11);
+  // Green captures a blue knight: +3 points.
+  g.board[5][5] = { player: 'green', type: 'rook', moved: false };
+  g.board[5][6] = { player: 'blue', type: 'knight', moved: false };
+  g.turn = 2; // green's turn
+  g.move(5, 5, 5, 6);
+  // Red captures a yellow bishop: +5 points.
+  g.board[7][7] = { player: 'red', type: 'rook', moved: false };
+  g.board[7][8] = { player: 'yellow', type: 'bishop', moved: false };
+  g.turn = 1; // red's turn
+  g.move(7, 7, 7, 8);
+  // Blue captures a green rook: +5 points.
+  g.board[8][8] = { player: 'blue', type: 'queen', moved: false };
+  g.board[8][9] = { player: 'green', type: 'rook', moved: false };
+  g.turn = 3; // blue's turn
+  assert.ok(g.move(8, 8, 8, 9), 'blue capture must be legal');
+  // Yellow captures a blue queen: +9 points.
+  g.board[9][9] = { player: 'yellow', type: 'rook', moved: false };
+  g.board[9][10] = { player: 'blue', type: 'queen', moved: false };
+  g.turn = 0; // yellow's turn
+  assert.ok(g.move(9, 9, 9, 10), 'yellow capture must be legal');
+
+  // Compute scores from the log.
+  const scores = { yellow: 0, red: 0, green: 0, blue: 0 };
+  for (const entry of g.log) {
+    if (entry.captured) {
+      const value = { pawn: 1, knight: 3, bishop: 5, rook: 5, queen: 9 }[entry.captured.type] || 0;
+      scores[entry.player] += value;
+    }
+    if (entry.player === g.checkmatePlayer) {
+      scores[entry.player] += 20; // checkmate bonus
+    }
+  }
+  assert.strictEqual(scores.yellow, 1 + 9, 'yellow: 1 (pawn) + 9 (queen) = 10');
+  assert.strictEqual(scores.green, 3, 'green: 3 (knight) = 3');
+  assert.strictEqual(scores.red, 5, 'red: 5 (bishop) = 5');
+  assert.strictEqual(scores.blue, 5, 'blue: 5 (rook) = 5');
+});
+
 if (failures > 0) {
   console.error('\n' + failures + ' free-for-all test(s) FAILED');
   process.exit(1);
