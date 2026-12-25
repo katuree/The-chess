@@ -15,6 +15,10 @@
 //   4. Wire safety: state packets are JSON.parse(JSON.stringify(state)) deep
 //      copies; the fake connection THROWS on Set/Map exactly like real PeerJS
 //      binary serialization, so any Set/Map on the wire fails the test.
+//   5. A guest that joins AFTER the host pressed Start is refused end to
+//      end: the host sends {type:'rejected'} on the late connection and the
+//      late guest page shows the refusal in its waiting room, never entering
+//      the game; the live game is unaffected.
 //
 // Run: node scripts/test-normal-online.js
 'use strict';
@@ -339,6 +343,67 @@ async function setupRoom() {
     assert.ok(hostGame.piece(0, 0), 'Live board unaffected by mutation of sent packet');
 
     console.log('PASS: Test 4 — wire safety: deep JSON copy, no Set/Map, no live refs');
+  }
+
+  // -------------------------------------------------------------------------
+  // Test 5: A guest that joins AFTER Start is refused end to end. A third
+  // page joins the same room through a second relay; the host must send
+  // {type:'rejected'} on the late connection, and the late guest page must
+  // show the refusal in its waiting room without ever entering the game.
+  // -------------------------------------------------------------------------
+  {
+    const { hostApi, hostPeer, hostConn } = await setupRoom();
+    const hostGame = hostApi.game;
+
+    // A third page joins the same room after Start, relayed like the others.
+    const lateGuestPage = makePage();
+    const hostLateConn = makeFakeConn('nc-test-room');  // host side of the late conn
+    const lateGuestConn = makeFakeConn('nc-test-room'); // late guest side
+    hostLateConn.send = function (msg) { this.sent.push(msg); lateGuestConn.emit('data', JSON.parse(JSON.stringify(msg))); };
+    lateGuestConn.send = function (msg) { this.sent.push(msg); hostLateConn.emit('data', JSON.parse(JSON.stringify(msg))); };
+
+    class LateGuestPeer extends LocalPeer {
+      connect(id, opts) { this._connections.push(lateGuestConn); return lateGuestConn; }
+    }
+
+    const lateSb = makeSandbox(lateGuestPage.doc, LateGuestPeer, '?room=nc-test-room&role=guest');
+    const lateApi = lateSb.window.NormalChess;
+    await tick();
+    const latePeer = allPeers[allPeers.length - 1]; // the late guest's peer
+    assert.ok(latePeer, 'Late guest must create a Peer');
+    latePeer.emit('open');
+    await tick();
+    lateGuestConn.open = true;
+    lateGuestConn.emit('open');
+    await tick();
+
+    // Deliver the host side exactly as real PeerJS delivers an inbound conn.
+    hostLateConn.open = true;
+    hostPeer.emit('connection', hostLateConn);
+    hostLateConn.emit('open'); // host refuses: the game already started
+    await tick();
+
+    // The host refused the late joiner on the wire...
+    const rejection = lastMsgOf(hostLateConn, 'rejected');
+    assert.ok(rejection, 'Host must refuse a guest that joins after Start');
+    assert.strictEqual(rejection.reason, 'Game already started.');
+
+    // ...and the late guest page shows the refusal, never entering the game.
+    const lateDoc = lateGuestPage.doc;
+    assert.ok(lateDoc.getElementById('normal-lobby-guest-status').textContent.includes('Game already started'),
+      'Late guest must see the refusal in its waiting room, got: ' + lateDoc.getElementById('normal-lobby-guest-status').textContent);
+    assert.ok(lateDoc.getElementById('normal-lobby-guest-waiting').textContent.includes('Game already started'),
+      'Late guest waiting row must show the refusal');
+    assert.ok(lateDoc.getElementById('normal-game-screen').classList.contains('hidden'),
+      'Late guest board must stay hidden');
+    assert.strictEqual(lateApi.game.turn, 0, 'Late guest game must not have started');
+
+    // The live game is unaffected: the host board and the original guest's
+    // connection are untouched by the refused late joiner.
+    assert.strictEqual(hostGame.turn, 0, 'Live game unaffected by the refused late joiner');
+    assert.ok(lastMsgOf(hostConn, 'start'), 'The original Start packet was already delivered');
+
+    console.log('PASS: Test 5 — guest joining after Start is refused end to end');
   }
 
   console.log('\nAll host-authority tests passed ✓');
