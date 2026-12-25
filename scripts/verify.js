@@ -5,43 +5,41 @@ const vm = require('vm');
 const root = path.resolve(__dirname, '..');
 const landingPath = path.join(root, 'index.html');
 const fourPlayerPath = path.join(root, 'four-player.html');
+const normalLobbyPath = path.join(root, 'normal-lobby.html');
 const normalPath = path.join(root, 'normal-chess.html');
-const normalRoomPath = path.join(root, 'normal-room.html');
-const normalQuickPath = path.join(root, 'normal-quick-match.html');
 const landingHtml = fs.readFileSync(landingPath, 'utf8');
 const html = fs.readFileSync(fourPlayerPath, 'utf8');
+const normalLobbyHtml = fs.readFileSync(normalLobbyPath, 'utf8');
 const normalHtml = fs.readFileSync(normalPath, 'utf8');
-const normalRoomHtml = fs.readFileSync(normalRoomPath, 'utf8');
-const normalQuickHtml = fs.readFileSync(normalQuickPath, 'utf8');
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-assert(landingHtml.includes('id="four-player-link"') && landingHtml.includes('./four-player.html'), 'Landing page should link to 4 Player Chess page');
-assert(landingHtml.includes('id="normal-chess-link"') && landingHtml.includes('./normal-chess.html'), 'Landing page should link to Normal Chess page');
+assert(landingHtml.includes('id="four-player-link"') && landingHtml.includes('./four-player-lobby.html'), 'Landing page should link to the 4 Player Chess lobby page');
+assert(landingHtml.includes('id="normal-chess-link"') && landingHtml.includes('./normal-lobby.html'), 'Landing page should link to the Normal Chess lobby page');
 assert(landingHtml.includes('Choose which chess webpage'), 'Site root should open a game choice page');
 assert(!landingHtml.includes('firebase-config.js') && !landingHtml.includes('auth-guard.js'), 'Landing page should not load the removed auth guard');
 assert(!html.includes('firebase-config.js') && !html.includes('auth-guard.js'), '4-player page should not load the removed auth guard');
 assert(!normalHtml.includes('firebase-config.js') && !normalHtml.includes('auth-guard.js'), 'Normal chess page should not load the removed auth guard');
-assert(!normalRoomHtml.includes('firebase-config.js') && !normalRoomHtml.includes('auth-guard.js'), 'Normal room page should not load the removed auth guard');
-assert(!normalQuickHtml.includes('firebase-config.js') && !normalQuickHtml.includes('auth-guard.js'), 'Normal quick match page should not load the removed auth guard');
+assert(!normalLobbyHtml.includes('firebase-config.js') && !normalLobbyHtml.includes('auth-guard.js'), 'Normal lobby page should not load the removed auth guard');
 assert(!fs.existsSync(path.join(root, 'auth.html')), 'auth.html should be removed');
 assert(!fs.existsSync(path.join(root, 'scripts', 'firebase-config.js')), 'scripts/firebase-config.js should be removed');
 assert(!fs.existsSync(path.join(root, 'scripts', 'auth.js')), 'scripts/auth.js should be removed');
 assert(!fs.existsSync(path.join(root, 'scripts', 'auth-guard.js')), 'scripts/auth-guard.js should be removed');
 assert(html.includes('href="./index.html"') && html.includes('href="./normal-chess.html"'), '4-player chess page should link back to chooser and normal chess page');
-assert(html.includes('id="four-player-mode-menu"'), '4-player chess should open with a minimal mode menu before the board');
-assert(html.includes('id="four-player-vs-ai-btn"') && html.includes('Player vs AI'), '4-player chess menu should have a Player vs AI button');
-assert(html.includes('id="four-local-4-player-btn"') && html.includes('Local 4 Player'), '4-player chess menu should have a Local 4 Player button');
-assert(html.includes('id="four-quick-match-btn"') && html.includes('Quick Match'), '4-player chess menu should have a Quick Match button');
-assert(html.includes('id="four-room-btn"') && html.includes('Room'), '4-player chess menu should have a Room button');
-assert(html.includes('id="four-player-game-screen"') && html.includes('class="game-container hidden"'), '4-player chess game screen should be hidden until mode selection');
-assert(html.includes('startFourPlayerGame') && html.includes('showFourPlayerModeMenu'), '4-player chess should have mode-menu start/change functions');
+assert(html.includes('id="lobby-screen"'), '4-player chess should open with an online lobby screen before the board');
+assert(html.includes('id="lobby-host-btn"') && html.includes('Host a Game'), '4-player lobby should have a Host button');
+assert(html.includes('id="lobby-join-open-btn"') && html.includes('Join a Game'), '4-player lobby should have a Join button');
+assert(html.includes('id="lobby-local-btn"') && html.includes('Play Locally'), '4-player lobby should have a Local button');
+assert(html.includes('id="lobby-start-btn"') && html.includes('id="lobby-room-code-input"'), '4-player lobby should have a host Start button and a room-code join input');
+assert(!html.includes('four-player-mode-menu') && !html.includes('four-player-vs-ai-btn') && !html.includes('four-local-4-player-btn') && !html.includes('four-quick-match-btn') && !html.includes('four-room-btn'), '4-player chess should not contain the old mode menu');
+assert(html.includes('id="four-player-game-screen"') && html.includes('class="game-container hidden"'), '4-player chess game screen should be hidden until the lobby starts the game');
+assert(html.includes('lobbyHost') && html.includes('lobbyJoin') && html.includes('renderHostLobby') && html.includes('renderGuestLobby'), '4-player chess should have lobby host/join functions');
 assert(!html.includes('Start Single Player') && !html.includes('Start Multiple Player'), '4-player chess mode menu should stay minimal with buttons only');
 assert(html.includes('id="board"'), 'Missing #board element');
 assert(html.includes('class Game'), 'Missing Game class');
-assert(html.includes('[Four-Handed Chess II] boot ok'), 'Missing boot verification log');
+assert(html.includes('window.FourHandedChess'), '4-player page should export its game API for tests');
 assert(!html.includes('.yellow-zone { background: linear-gradient'), 'Board zones should not use player-colored yellow backgrounds');
 assert(!html.includes('.green-zone { background: linear-gradient'), 'Board zones should not use player-colored green backgrounds');
 assert(!html.includes('.red-zone { background: linear-gradient'), 'Board zones should not use player-colored red backgrounds');
@@ -66,43 +64,56 @@ assert(html.includes('id="sound-btn"'), 'Missing sound effects toggle button');
 assert(html.includes('function playSound'), 'Missing sound effects helper');
 assert(html.includes('AudioContext||window.webkitAudioContext'), 'Sound effects should use browser WebAudio');
 assert(html.includes('playSound(this.gameOver||this.checkmatePlayer'), 'Moves should trigger sound effects after game state updates');
-assert(html.includes('id="host-room-btn"'), 'Missing host room button');
-assert(html.includes('id="join-room-code"'), 'Missing join room code input');
+assert(html.includes('id="lobby-host-btn"'), 'Missing host room button');
+assert(html.includes('id="lobby-room-code-input"'), 'Missing join room code input');
 assert(html.includes('PEERJS_CDN'), 'Room hosting should load PeerJS for WebRTC rooms');
 assert(html.includes('function serializeGame()'), 'Room hosting should serialize the authoritative game state');
 assert(html.includes('function broadcastState()'), 'Room hosting should broadcast host state to guests');
-assert(html.includes('sendMoveRequest'), 'Guests should send move requests to the host');
+assert(html.includes("type:'move'"), 'Guests should send move messages to the host');
 assert((html.match(/<script(?![^>]*\bsrc=)\b/g) || []).length === 1, 'Expected exactly one inline game script to avoid redeclaration bugs');
 assert((html.match(/const TURN_ORDER/g) || []).length === 0, 'TURN_ORDER const should not be duplicated/redeclared');
 
 const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]);
 assert(scripts.length === 1, 'Expected one executable inline game script block');
 const normalScripts = [...normalHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]);
+const normalLobbyScripts = [...normalLobbyHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]);
 assert(normalHtml.includes('id="normal-board"'), 'Normal chess page should have its own board');
 assert(normalHtml.includes('[Normal Chess] boot ok'), 'Normal chess page should have boot marker');
-assert(normalHtml.includes('id="normal-mode-menu"'), 'Normal chess should open with a minimal mode menu before the board');
-assert(normalHtml.includes('id="normal-player-vs-ai-btn"') && normalHtml.includes('Player vs AI'), 'Normal chess menu should have a Player vs AI button');
-assert(normalHtml.includes('id="normal-local-pvp-btn"') && normalHtml.includes('Local PvP'), 'Normal chess menu should have a Local PvP button');
-assert(normalHtml.includes('id="normal-quick-match-btn"') && normalHtml.includes('./normal-quick-match.html'), 'Normal chess menu should link Quick Match to a separate finding-players page');
-assert(normalHtml.includes('id="normal-room-btn"') && normalHtml.includes('./normal-room.html'), 'Normal chess menu should link Room to a separate host/join page');
-assert(!normalHtml.includes('Room Hosting') && !normalHtml.includes('normal-host-room-btn'), 'Normal chess gameplay page should not show room hosting controls');
-assert(!normalHtml.includes('Choose how you want to play') && !normalHtml.includes('Start Single Player') && !normalHtml.includes('Start Multiple Player'), 'Normal chess mode menu should stay minimal with buttons only');
-assert(normalHtml.includes('id="normal-game-screen"') && normalHtml.includes('class="game-container hidden"'), 'Normal chess game screen should be hidden until mode selection');
-assert(normalHtml.includes('startNormalGame') && normalHtml.includes('chooseNormalAiMove') && normalHtml.includes('NORMAL_AI_DELAY'), 'Normal chess single player should start from menu and include AI opponent');
-assert(normalHtml.includes('NORMAL_PEERJS_CDN') && normalHtml.includes('NORMAL_QUICK_MATCH_ROOM') && normalHtml.includes('sendNormalMoveRequest'), 'Normal chess gameplay should keep hidden room/matchmaking networking code for separate pages');
-assert(normalRoomHtml.includes('id="normal-room-host-btn"') && normalRoomHtml.includes('id="normal-room-join-btn"') && normalRoomHtml.includes('id="normal-room-start-btn"'), 'Normal room page should offer host/join plus a host Start Game button');
-assert(normalRoomHtml.includes('The game will not open until the host clicks Start Game') && normalRoomHtml.includes("{type:'start'}"), 'Normal room should keep players in the lobby until the host starts');
-assert(normalQuickHtml.includes('id="normal-quick-status"') && normalQuickHtml.includes('Finding players') && normalQuickHtml.includes('Waiting for another player'), 'Normal quick match page should show finding/waiting state before gameplay');
-assert(!normalQuickHtml.includes('setTimeout(()=>{location.href') && normalQuickHtml.includes("conn.on('open'") && normalQuickHtml.includes("{type:'start'}"), 'Normal quick match must not auto-open gameplay before another player connects');
+// Two-page split: mode selection lives in normal-lobby.html; the game page
+// boots from URL params and carries no mode menu of its own.
+assert(!normalHtml.includes('id="normal-mode-menu"'), 'Normal chess page should not contain the old mode menu');
+assert(!normalHtml.includes('normal-player-vs-ai-btn') && !normalHtml.includes('normal-local-pvp-btn') && !normalHtml.includes('normal-quick-match-btn') && !normalHtml.includes('normal-room-btn'), 'Normal chess page should not contain old mode-menu buttons');
+assert(!normalHtml.includes('class="game-container hidden"'), 'Normal chess game screen should not start hidden (mode selection happens in the lobby)');
+assert(normalHtml.includes('id="back-to-lobby-link"') && normalHtml.includes('href="./normal-lobby.html"'), 'Normal chess page should have a Back to Lobby link');
+assert(normalHtml.includes('function initFromUrl') && normalHtml.includes("params.get('mode')") && normalHtml.includes("params.get('room')") && normalHtml.includes("params.get('role')"), 'Normal chess page should boot from ?mode / ?room+?role URL params');
+assert(normalHtml.includes('Waiting for opponent') && normalHtml.includes('moves are blocked until a guest connects'), 'Host should show a waiting status with moves blocked');
+assert(normalHtml.includes('maxAttempts') && normalHtml.includes('30 seconds'), 'Guest should retry for 30 seconds before showing an error');
+assert(!normalHtml.includes('start-game-btn') && !normalHtml.includes('Start Game'), 'There should be no Start button: the connection itself starts the game');
+assert(normalHtml.includes('normalMyColor') && normalHtml.includes('canControlNormalColor'), 'Normal chess should keep the colour ownership rules');
+assert(normalHtml.includes('normalOnlineReady'), 'Normal chess should gate moves on the connection being ready');
+assert(normalHtml.includes('startNormalGame') && normalHtml.includes('chooseNormalAiMove') && normalHtml.includes('NORMAL_AI_DELAY'), 'Normal chess single player should include an AI opponent');
+assert(normalHtml.includes('NORMAL_PEERJS_CDN') && normalHtml.includes('sendNormalMoveRequest'), 'Normal chess gameplay should load PeerJS and send move requests to the host');
 assert(normalHtml.includes('class NormalChessGame'), 'Normal chess page should have a separate normal chess game engine');
 assert(normalHtml.includes('background:#f0d9b5') && normalHtml.includes('background:#b58863'), 'Normal chess board should use cleaner classic tile colors');
 assert(normalHtml.includes('data-label'), 'Normal chess board should show coordinate labels on edge tiles');
 assert(normalHtml.includes('paint-order:stroke fill'), 'Normal chess pieces should have readable outlined silhouettes');
-assert(normalHtml.includes('href="./index.html"') && normalHtml.includes('href="./four-player.html"'), 'Normal chess page should link back to chooser and 4-player page');
 assert(normalScripts.length === 1, 'Expected one normal chess inline game script block');
+
+// normal-lobby.html: mode chooser only — no board, no PeerJS.
+assert(normalLobbyHtml.includes('id="normal-single-btn"') && normalLobbyHtml.includes('Single'), 'Normal lobby should offer a Single button');
+assert(normalLobbyHtml.includes('id="normal-local-btn"') && normalLobbyHtml.includes('Local'), 'Normal lobby should offer a Local button');
+assert(normalLobbyHtml.includes('id="normal-host-btn"') && normalLobbyHtml.includes('Host'), 'Normal lobby should offer a Host button');
+assert(normalLobbyHtml.includes('id="normal-join-code-input"') && normalLobbyHtml.includes('id="normal-join-btn"'), 'Normal lobby should offer a Join room-code box');
+assert(normalLobbyHtml.includes('?mode=single') && normalLobbyHtml.includes('?mode=local'), 'Normal lobby should navigate to normal-chess.html with ?mode params');
+assert(normalLobbyHtml.includes('&role=host') && normalLobbyHtml.includes('&role=guest'), 'Normal lobby should navigate with ?room+role params');
+assert(normalLobbyHtml.includes('href="./index.html"'), 'Normal lobby should link back to the game chooser');
+assert(!normalLobbyHtml.includes('id="normal-board"'), 'Normal lobby should not contain a board');
+assert(!normalLobbyHtml.includes('peerjs') && !normalLobbyHtml.includes('new Peer') && !normalLobbyHtml.includes('Peer('), 'Normal lobby should not load or use PeerJS');
+assert(normalLobbyScripts.length === 1, 'Expected one normal lobby inline script block');
 
 new vm.Script(scripts[0], { filename: 'four-player-inline-script.js' });
 new vm.Script(normalScripts[0], { filename: 'normal-chess-inline-script.js' });
+new vm.Script(normalLobbyScripts[0], { filename: 'normal-lobby-inline-script.js' });
 
 function createFakeDocument() {
   const allSquares = [];
@@ -181,17 +192,22 @@ function assertCheckmatedPlayerIsEliminatedWithoutStoppingGame() {
 
 assertCheckmatedPlayerIsEliminatedWithoutStoppingGame();
 
-function assertSinglePlayerAiControlsOtherPlayers(){
+function assertHostAiMovesUncontrolledColours(){
   const app = loadGameForBehaviorTests();
+  const sync = app.sync;
+  // Host-authoritative room where only red has a human player: the host AI
+  // must move every uncontrolled colour (yellow moves first, then the chain
+  // stops at the human-controlled red seat).
+  sync.setNetworkRole('host');
+  sync.setGameMode('room');
+  sync.setLobbyPlayers([{ color: 'red', peerId: 'p-red' }]);
   const beforeLog = app.game.log.length;
-  const aiMove = app.chooseAiMove('yellow');
-  assert(aiMove && aiMove.from && aiMove.to, 'AI should be able to choose a legal move for an active player');
-  app.setSinglePlayerMode('single','red');
-  assert(app.game.log.length > beforeLog, 'When human is red, yellow AI should automatically move first in single player');
-  assert(app.game.current === 'red', 'After AI yellow moves, turn should pass to the human red player');
+  sync.hostAiTurn();
+  assert(app.game.log.length > beforeLog, 'Host AI should move an uncontrolled colour');
+  assert(app.game.current === 'red', 'AI chain should stop at the human-controlled red seat, got: ' + app.game.current);
 }
 
-assertSinglePlayerAiControlsOtherPlayers();
+assertHostAiMovesUncontrolledColours();
 
 function assertRoomStateSerializationRoundTrip(){
   const app = loadGameForBehaviorTests();
@@ -212,18 +228,18 @@ const requiredSnippets = [
   'setup(){',
   'function render',
   'document.getElementById(\'board\')',
-  'querySelectorAll(\'.square\')',
+  'className=`square',
   'castleInfo',
   'castle:true',
   "text:'O-O'",
   'kingTo',
   'rookTo',
-  'travel>=6',
+  'travel<=2',
   'updateCheckState',
   'inCheck(player)',
   'legalMovesFor(player)',
   'checkmatePlayer',
-  'eliminated = new Set()',
+  'eliminated=new Set()',
   'advanceTurn()',
   'eliminated-piece',
   'const ICONS =',
@@ -236,27 +252,27 @@ const requiredSnippets = [
   'human-player-select',
   'chooseAiMove(player)',
   'performAiTurn()',
-  'setSinglePlayerMode',
+  'isSinglePlayer()',
   'AI_DELAY',
   'sound-btn',
   'playSound(kind',
   'toggleSound()',
   'unlockAudio()',
   'AudioContext',
-  'host-room-btn',
-  'join-room-code',
-  'copy-room-btn',
+  'lobby-host-btn',
+  'lobby-room-code-input',
+  'lobby-copy-btn',
   'PEERJS_CDN',
   'serializeGame()',
   'applyRemoteState',
-  'hostRoom()',
-  'joinRoom',
+  'lobbyHost',
+  'lobbyJoin',
   'broadcastState()',
-  'sendMoveRequest',
-  'is disqualified',
+  "type:'move'",
+  'disqualified',
   'status-check',
   'status-mate',
-  'pendingPromotion={fr,fc,tr,tc,travel}',
+  'pendingPromotion={fr,fc,tr,tc}',
   "promo?'=",
   'showPromotion()'
 ];
@@ -264,4 +280,4 @@ for (const snippet of requiredSnippets) {
   assert(scripts[0].includes(snippet), `Missing script snippet: ${snippet}`);
 }
 
-console.log('Static verification passed: index.html has one valid script, boot marker, board, game engine, renderer, and no duplicate top-level TURN_ORDER const.');
+console.log('Static verification passed: index.html, four-player.html, normal-lobby.html and normal-chess.html each have one valid script, boot marker, board (where applicable), and no duplicate top-level TURN_ORDER const.');

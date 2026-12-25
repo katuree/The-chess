@@ -4,9 +4,10 @@
 // PeerJS connections — the same pattern as scripts/test-host-flow.js Task 6.
 //
 // Verifies:
-//   1. Host authority end to end: host clicks Host Room, guest clicks Join
-//      Room, guest's move goes to the HOST which validates + applies it and
-//      broadcasts; the guest board updates ONLY from host state packets.
+//   1. Host authority end to end: host page boots with ?room=CODE&role=host,
+//      guest page with ?room=CODE&role=guest, guest's move goes to the HOST
+//      which validates + applies it and broadcasts; the guest board updates
+//      ONLY from host state packets.
 //   2. Host rejects a wrong-turn guest move (guest moves on the host's turn)
 //      with move-rejected; both boards stay unchanged.
 //   3. Host rejects a wrong-colour move and ignores any spoofed fields in the
@@ -118,8 +119,8 @@ function makeFakeConn(peerId) {
   };
 }
 
-function makeSandbox(doc, PeerClass) {
-  const loc = { search: '', href: 'http://localhost/normal-chess.html' };
+function makeSandbox(doc, PeerClass, search = '') {
+  const loc = { search, href: 'http://localhost/normal-chess.html' };
   const sb = {
     window: { location: loc, addEventListener() {}, Peer: PeerClass },
     location: loc, document: doc, console,
@@ -165,27 +166,22 @@ async function setupRoom() {
     }
   }
 
-  const hostSb = makeSandbox(hostPage.doc, LocalPeer);
-  const guestSb = makeSandbox(guestPage.doc, GuestPeer);
+  // Both pages boot from URL parameters: the host page hosts the room code,
+  // the guest page joins it. There is no Start button — the connection
+  // itself starts the game (host sends state as soon as the conn opens).
+  const hostSb = makeSandbox(hostPage.doc, LocalPeer, '?room=nc-test-room&role=host');
+  const guestSb = makeSandbox(guestPage.doc, GuestPeer, '?room=nc-test-room&role=guest');
   const hostApi = hostSb.window.NormalChess;
   const guestApi = guestSb.window.NormalChess;
 
-  // --- Host creates the room through the real handler ---
-  await hostApi.startPrivateRoom();
-  const hostPeer = allPeers[allPeers.length - 1];
-  assert.ok(hostPeer, 'Host must create a Peer');
-  assert.strictEqual(hostPeer.id, hostPage.doc.getElementById('room-code').textContent,
-    'Host room code shown must match the peer id');
-
-  // --- Guest joins the room through the real handler ---
-  guestPage.doc.getElementById('room-code-input').value = hostPeer.id;
-  await guestApi.joinPrivateRoom();
-  await tick();
-  const guestPeer = allPeers[allPeers.length - 1];
+  await tick(); // let both pages finish async boot (PeerJS load + Peer creation)
+  const hostPeer = allPeers.find(p => p.id === 'nc-test-room');
+  assert.ok(hostPeer, 'Host must create a Peer for the room code');
+  const guestPeer = allPeers.find(p => p.id !== 'nc-test-room');
   assert.ok(guestPeer, 'Guest must create a Peer');
-  // joinNormalRoom registers a peer 'open' handler; fire it so the guest
-  // connects (GuestPeer.connect returns the relay's guest side).
-  guestPeer.emit('open');
+
+  hostPeer.emit('open');
+  guestPeer.emit('open'); // guest connects to the room code
   await tick();
   guestConn.open = true;
   guestConn.emit('open');
@@ -218,11 +214,9 @@ async function setupRoom() {
     assert.strictEqual(guestGame.turn, 0, 'Guest sees initial turn (white)');
     assert.strictEqual(guestGame.current, 'white', 'Guest sees white to move');
 
-    // Host starts the game through the real handler.
-    hostApi.startNormalPrivateRoom();
-    await tick();
-    // Guest received 'start' through the relay and entered the game.
-    assert.strictEqual(guestGame.turn, 0, 'Guest game started at white turn');
+    // The guest received the initial state through the relay automatically;
+    // the game is live (no Start button in the two-page flow).
+    assert.strictEqual(guestGame.turn, 0, 'Guest game live at white turn');
 
     // Host (white) moves: pawn (6,4) -> (5,4).
     assert.strictEqual(hostGame.move(6, 4, 5, 4), true, 'Host white pawn move must be legal');

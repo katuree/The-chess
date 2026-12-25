@@ -1,5 +1,8 @@
 // scripts/test-ui-bugs.js
-// Failing tests for the three UI bugs using REAL button and square clicks.
+// Two-page-flow UI tests using REAL square clicks: host moves are blocked
+// until a guest connects, guest pawn moves never crash (regression:
+// "tr is not defined"), and the guest sees its connected status in
+// #game-status (the old join-status element is gone).
 
 const assert = require('assert');
 const fs = require('fs');
@@ -94,8 +97,8 @@ function makeFakeConn(peerId) {
   };
 }
 
-function makeSandbox(doc, PeerClass) {
-  const loc = { search: '', href: 'http://localhost/normal-chess.html' };
+function makeSandbox(doc, PeerClass, search = '') {
+  const loc = { search, href: 'http://localhost/normal-chess.html' };
   const sb = {
     window: { location: loc, addEventListener() {}, Peer: PeerClass },
     location: loc, document: doc, console,
@@ -131,21 +134,20 @@ async function setupRoom() {
     }
   }
 
-  const hostSb = makeSandbox(hostPage.doc, LocalPeer);
-  const guestSb = makeSandbox(guestPage.doc, GuestPeer);
+  // Both pages boot from URL params (two-page flow: lobby -> game). There is
+  // no Start button: the host sends state as soon as the guest conn opens.
+  const hostSb = makeSandbox(hostPage.doc, LocalPeer, '?room=nc-test-room&role=host');
+  const guestSb = makeSandbox(guestPage.doc, GuestPeer, '?room=nc-test-room&role=guest');
   const hostApi = hostSb.window.NormalChess;
   const guestApi = guestSb.window.NormalChess;
 
-  // --- Host creates the room through the real handler ---
-  await hostApi.startPrivateRoom();
-  const hostPeer = allPeers[allPeers.length - 1];
-  assert.ok(hostPeer, 'Host must create a Peer');
+  await tick(); // let both pages finish async boot (PeerJS load + Peer creation)
+  const hostPeer = allPeers.find(p => p.id === 'nc-test-room');
+  assert.ok(hostPeer, 'Host must create a Peer for the room code');
+  const guestPeer = allPeers.find(p => p.id !== 'nc-test-room');
+  assert.ok(guestPeer, 'Guest must create a Peer');
 
-  // --- Guest joins the room through the real handler ---
-  guestPage.doc.getElementById('room-code-input').value = hostPeer.id;
-  await guestApi.joinPrivateRoom();
-  await tick();
-  const guestPeer = allPeers[allPeers.length - 1];
+  hostPeer.emit('open');
   guestPeer.emit('open');
   await tick();
   guestConn.open = true;
@@ -161,55 +163,87 @@ async function setupRoom() {
   return { hostPage, guestPage, hostApi, guestApi, hostSb, guestSb, hostConn, guestConn, hostPeer, guestPeer };
 }
 
+// normal-chess renders 64 squares row-major into #normal-board; every render
+// appends a fresh 64, so the LAST 64 children are the current board.
+function squareAt(page, r, c) {
+  const kids = page.doc.getElementById('normal-board')._children;
+  return kids[kids.length - 64 + r * 8 + c];
+}
+
+// Host-only boot: no guest connected yet (moves must stay blocked).
+async function bootHostOnly() {
+  allPeers.length = 0;
+  const hostPage = makePage();
+  const hostSb = makeSandbox(hostPage.doc, LocalPeer, '?room=nc-test-room&role=host');
+  await tick();
+  return { hostPage, hostSb, hostApi: hostSb.window.NormalChess };
+}
+
 // ---------------------------------------------------------------------------
-// Test 1: Start Game stays disabled after guest connects.
+// Test 1: Host moves are blocked until a guest connects (real clicks).
 // ---------------------------------------------------------------------------
 (async () => {
   {
-    const { hostPage, hostApi } = await setupRoom();
-    // The Start Game button should be enabled after a guest connects.
-    const startBtn = hostPage.doc.getElementById('start-game-btn');
-    assert.strictEqual(startBtn.disabled, false, 'Start Game button must be enabled after guest connects');
-    console.log('PASS: Test 1 — Start Game button enabled after guest connects');
+    const { hostPage, hostApi } = await bootHostOnly();
+    // Status shows the host is waiting; real clicks on the board do nothing.
+    const status = hostPage.doc.getElementById('game-status').textContent;
+    assert.ok(status.includes('Waiting for opponent') && status.includes('blocked'),
+      'Host status must show waiting/blocked, got: ' + status);
+    squareAt(hostPage, 6, 4).click();
+    assert.strictEqual(hostApi.game.selected, null, 'Host click blocked before guest connects');
+    assert.strictEqual(hostApi.game.turn, 0, 'No move applied before guest connects');
+
+    // A guest connection arrives exactly as real PeerJS delivers it.
+    const conn = makeFakeConn('nc-test-room');
+    const hostPeer = allPeers.find(p => p.id === 'nc-test-room');
+    conn.open = true;
+    hostPeer.emit('connection', conn);
+    conn.emit('open');
+    await tick();
+
+    // Now real clicks select and move.
+    squareAt(hostPage, 6, 4).click();
+    assert.ok(hostApi.game.selected, 'Host can select after guest connects');
+    squareAt(hostPage, 5, 4).click();
+    assert.strictEqual(hostApi.game.turn, 1, 'Host white move applied after guest connects');
+    console.log('PASS: Test 1 — host moves blocked until guest connects, then real clicks work');
   }
 
   // -------------------------------------------------------------------------
-  // Test 2: Guest pawn moves crash with "tr is not defined".
+  // Test 2: Guest pawn move (regression: "tr is not defined" crash). The guest
+  // moves through REAL square clicks; the host validates and broadcasts.
   // -------------------------------------------------------------------------
   {
-    const { hostPage, guestPage, hostApi, guestApi, hostConn, guestConn } = await setupRoom();
-    // Host starts the game.
-    hostApi.startNormalPrivateRoom();
+    const { hostPage, guestPage, hostApi, guestApi } = await setupRoom();
+    // It is white's turn: the host moves first through real clicks.
+    squareAt(hostPage, 6, 4).click();
+    squareAt(hostPage, 5, 4).click();
     await tick();
+    assert.strictEqual(hostApi.game.turn, 1, 'Host white move applied');
 
-    // Guest (black) tries to move a pawn. This should not crash.
-    // Simulate a click on the pawn at (1,4) then (3,4).
-    // The board is rendered as squares; we need to find the right square.
-    // For this test, we'll just verify the guest can send a move request
-    // without crashing. The actual bug is in clickSquare.
-    // Since we can't easily simulate real clicks on the board, we'll verify
-    // the guest's move request doesn't throw.
+    // Guest (black) clicks a pawn move. This must not crash.
     try {
-      guestApi.sendNormalMoveRequest(1, 4, 3, 4);
+      squareAt(guestPage, 1, 4).click();
+      squareAt(guestPage, 3, 4).click();
       await tick();
     } catch (err) {
       assert.fail('Guest pawn move crashed: ' + err.message);
     }
-    console.log('PASS: Test 2 — Guest pawn move does not crash');
+    assert.strictEqual(hostApi.game.turn, 2, 'Host applied the guest move');
+    assert.strictEqual(guestApi.game.piece(3, 4).type, 'pawn', 'Guest board synced from host state');
+    console.log('PASS: Test 2 — Guest pawn move via real clicks does not crash and syncs');
   }
 
   // -------------------------------------------------------------------------
-  // Test 3: Guest's join-status stays on "Connecting...".
+  // Test 3: Guest sees its connected status in #game-status (the old
+  // join-status element is gone in the two-page flow).
   // -------------------------------------------------------------------------
   {
     const { guestPage } = await setupRoom();
-    // After the connection opens, the join-status should show "Connected. Waiting for host to start."
-    const joinStatus = guestPage.doc.getElementById('join-status');
-    assert.ok(
-      joinStatus.textContent.includes('Connected') || joinStatus.textContent.includes('Waiting'),
-      'Guest join-status should show connected/waiting, got: ' + joinStatus.textContent
-    );
-    console.log('PASS: Test 3 — Guest join-status shows connected/waiting');
+    const status = guestPage.doc.getElementById('game-status').textContent;
+    assert.ok(status.includes('Opponent connected') || status.includes('Connected'),
+      'Guest game-status should show connected, got: ' + status);
+    console.log('PASS: Test 3 — Guest game-status shows connected');
   }
 
   console.log('\nAll UI bug tests passed ✓');

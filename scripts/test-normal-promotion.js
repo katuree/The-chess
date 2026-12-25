@@ -59,8 +59,8 @@ const s = html.indexOf('<script>') + 8;
 const e = html.indexOf('</script>', s);
 const script = html.slice(s, e);
 
-function makeSb(doc, P) {
-  const loc = { search: '', href: 'http://x/' };
+function makeSb(doc, P, search = '') {
+  const loc = { search, href: 'http://x/' };
   const sb = {
     window: { location: loc, addEventListener() {}, Peer: P },
     location: loc, document: doc, console: { log() {}, error() {} },
@@ -75,31 +75,36 @@ function makeSb(doc, P) {
 
 const tick = () => new Promise(r => setImmediate(r));
 
+// Boots both pages from URL params (two-page flow: lobby -> game). The host
+// page hosts the room code; the guest page joins it. No Start button: the
+// host sends state as soon as the guest connection opens.
+async function setupRoom(hp, gp) {
+  allPeers.length = 0;
+  const hc = makeFakeConn('r'), gc = makeFakeConn('r');
+  hc.send = function(m) { this.sent.push(m); gc.emit('data', JSON.parse(JSON.stringify(m))); };
+  gc.send = function(m) { this.sent.push(m); hc.emit('data', JSON.parse(JSON.stringify(m))); };
+  class GP extends LocalPeer { connect(id, o) { this._connections.push(gc); return gc; } }
+  const hsb = makeSb(hp.doc, LocalPeer, '?room=r&role=host');
+  const gsb = makeSb(gp.doc, GP, '?room=r&role=guest');
+  const hApi = hsb.window.NormalChess, gApi = gsb.window.NormalChess;
+  await tick();
+  const hostPeer = allPeers.find(p => p.id === 'r');
+  const guestPeer = allPeers.find(p => p.id !== 'r');
+  hostPeer.emit('open');
+  guestPeer.emit('open');
+  await tick();
+  gc.open = true; gc.emit('open');
+  await tick();
+  hc.open = true; hostPeer.emit('connection', hc); hc.emit('open');
+  await tick();
+  return { hsb, gsb, hApi, gApi, hc, gc, hostPeer, guestPeer };
+}
+
 (async () => {
   console.log('=== Test: Guest promotion (capture + non-capture) ===');
   {
     const hp = makePage(), gp = makePage();
-    const hc = makeFakeConn('r'), gc = makeFakeConn('r');
-    hc.send = function(m) { this.sent.push(m); gc.emit('data', JSON.parse(JSON.stringify(m))); };
-    gc.send = function(m) { this.sent.push(m); hc.emit('data', JSON.parse(JSON.stringify(m))); };
-    class GP extends LocalPeer { connect(id, o) { this._connections.push(gc); return gc; } }
-    const hsb = makeSb(hp.doc, LocalPeer), gsb = makeSb(gp.doc, GP);
-    const hApi = hsb.window.NormalChess, gApi = gsb.window.NormalChess;
-
-    await hApi.startPrivateRoom();
-    const hostPeer = allPeers[allPeers.length - 1];
-    gp.doc.getElementById('room-code-input').value = hostPeer.id;
-    await gApi.joinPrivateRoom();
-    await tick();
-    const guestPeer = allPeers[allPeers.length - 1];
-    guestPeer.emit('open');
-    await tick();
-    gc.open = true; gc.emit('open');
-    await tick();
-    hc.open = true; hostPeer.emit('connection', hc); hc.emit('open');
-    await tick();
-    hApi.startNormalPrivateRoom();
-    await tick();
+    const { hApi, gApi, hc, gc } = await setupRoom(hp, gp);
 
     // Host moves white pawn to (5,4)
     hApi.game.move(6, 4, 5, 4);
@@ -139,27 +144,7 @@ const tick = () => new Promise(r => setImmediate(r));
   console.log('=== Test: Online mode disables Undo/New Game ===');
   {
     const hp = makePage(), gp = makePage();
-    const hc = makeFakeConn('r'), gc = makeFakeConn('r');
-    hc.send = function(m) { this.sent.push(m); gc.emit('data', JSON.parse(JSON.stringify(m))); };
-    gc.send = function(m) { this.sent.push(m); hc.emit('data', JSON.parse(JSON.stringify(m))); };
-    class GP extends LocalPeer { connect(id, o) { this._connections.push(gc); return gc; } }
-    const hsb = makeSb(hp.doc, LocalPeer), gsb = makeSb(gp.doc, GP);
-    const hApi = hsb.window.NormalChess, gApi = gsb.window.NormalChess;
-
-    await hApi.startPrivateRoom();
-    const hostPeer = allPeers[allPeers.length - 1];
-    gp.doc.getElementById('room-code-input').value = hostPeer.id;
-    await gApi.joinPrivateRoom();
-    await tick();
-    const guestPeer = allPeers[allPeers.length - 1];
-    guestPeer.emit('open');
-    await tick();
-    gc.open = true; gc.emit('open');
-    await tick();
-    hc.open = true; hostPeer.emit('connection', hc); hc.emit('open');
-    await tick();
-    hApi.startNormalPrivateRoom();
-    await tick();
+    const { hApi, gApi, hc, gc } = await setupRoom(hp, gp);
 
     // Make a move so undo stack is non-empty
     hApi.game.move(6, 4, 5, 4);
@@ -186,27 +171,7 @@ const tick = () => new Promise(r => setImmediate(r));
   console.log('=== Test: Opponent disconnected message ===');
   {
     const hp = makePage(), gp = makePage();
-    const hc = makeFakeConn('r'), gc = makeFakeConn('r');
-    hc.send = function(m) { this.sent.push(m); gc.emit('data', JSON.parse(JSON.stringify(m))); };
-    gc.send = function(m) { this.sent.push(m); hc.emit('data', JSON.parse(JSON.stringify(m))); };
-    class GP extends LocalPeer { connect(id, o) { this._connections.push(gc); return gc; } }
-    const hsb = makeSb(hp.doc, LocalPeer), gsb = makeSb(gp.doc, GP);
-    const hApi = hsb.window.NormalChess, gApi = gsb.window.NormalChess;
-
-    await hApi.startPrivateRoom();
-    const hostPeer = allPeers[allPeers.length - 1];
-    gp.doc.getElementById('room-code-input').value = hostPeer.id;
-    await gApi.joinPrivateRoom();
-    await tick();
-    const guestPeer = allPeers[allPeers.length - 1];
-    guestPeer.emit('open');
-    await tick();
-    gc.open = true; gc.emit('open');
-    await tick();
-    hc.open = true; hostPeer.emit('connection', hc); hc.emit('open');
-    await tick();
-    hApi.startNormalPrivateRoom();
-    await tick();
+    const { hApi, gApi, hc, gc } = await setupRoom(hp, gp);
 
     // Host closes connection
     hc.close();
@@ -232,27 +197,7 @@ const tick = () => new Promise(r => setImmediate(r));
   console.log('=== Test: Guest sees checkmate and stalemate ===');
   {
     const hp = makePage(), gp = makePage();
-    const hc = makeFakeConn('r'), gc = makeFakeConn('r');
-    hc.send = function(m) { this.sent.push(m); gc.emit('data', JSON.parse(JSON.stringify(m))); };
-    gc.send = function(m) { this.sent.push(m); hc.emit('data', JSON.parse(JSON.stringify(m))); };
-    class GP extends LocalPeer { connect(id, o) { this._connections.push(gc); return gc; } }
-    const hsb = makeSb(hp.doc, LocalPeer), gsb = makeSb(gp.doc, GP);
-    const hApi = hsb.window.NormalChess, gApi = gsb.window.NormalChess;
-
-    await hApi.startPrivateRoom();
-    const hostPeer = allPeers[allPeers.length - 1];
-    gp.doc.getElementById('room-code-input').value = hostPeer.id;
-    await gApi.joinPrivateRoom();
-    await tick();
-    const guestPeer = allPeers[allPeers.length - 1];
-    guestPeer.emit('open');
-    await tick();
-    gc.open = true; gc.emit('open');
-    await tick();
-    hc.open = true; hostPeer.emit('connection', hc); hc.emit('open');
-    await tick();
-    hApi.startNormalPrivateRoom();
-    await tick();
+    const { hApi, gApi, hc, gc } = await setupRoom(hp, gp);
 
     // Set up a checkmate position: white to move, queen at (1,7), black king at (0,0)
     // White queen moves to (1,1), checkmating black king at (0,0)
