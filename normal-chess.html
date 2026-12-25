@@ -244,15 +244,23 @@
     function tone(f,d=.08,type='sine'){ const ctx=unlockAudio(); if(!ctx) return; const o=ctx.createOscillator(), g=ctx.createGain(); o.type=type; o.frequency.value=f; g.gain.setValueAtTime(.0001,ctx.currentTime); g.gain.exponentialRampToValueAtTime(.05,ctx.currentTime+.01); g.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+d); o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime+d+.03); }
     function playSound(kind='move'){ if(!soundEnabled) return; if(kind==='capture'){tone(250,.1,'square'); setTimeout(()=>tone(170,.12,'triangle'),70);} else if(kind==='check'){tone(640,.1,'sawtooth'); setTimeout(()=>tone(780,.11,'sawtooth'),90);} else tone(380,.075,'sine'); }
     function render(){ const board=document.getElementById('normal-board'); board.innerHTML=''; for(let r=0;r<8;r++) for(let c=0;c<8;c++){ const sq=document.createElement('div'); sq.className=`square ${(r+c)%2?'dark':'light'}`; sq.dataset.label=(c===0?8-r:'')+(r===7?'abcdefgh'[c]:''); sq.dataset.r=r; sq.dataset.c=c; const p=game.piece(r,c); if(p){ const span=document.createElement('span'); span.className=`chess-piece piece-${p.player} piece-${p.type}`; span.innerHTML=iconFor(p.type); span.title=`${p.player} ${p.type}`; sq.appendChild(span); } if(game.selected&&game.selected[0]===r&&game.selected[1]===c) sq.classList.add('selected'); if(game.targets.some(([tr,tc])=>tr===r&&tc===c)) sq.classList.add(game.piece(r,c)?'capture':'target'); if(game.lastMove&&(game.lastMove.from[0]===r&&game.lastMove.from[1]===c||game.lastMove.to[0]===r&&game.lastMove.to[1]===c)) sq.classList.add('last'); if(p&&p.type==='king'&&game.checkPlayer===p.player) sq.classList.add('check'); sq.addEventListener('click',()=>clickSquare(r,c)); board.appendChild(sq); }
-      const name=document.getElementById('current-player-name'); name.textContent=cap(game.current); name.className=game.current; document.getElementById('turn-counter').textContent=`Move: ${Math.floor(game.turn/2)+1}`; document.getElementById('captured-pieces').innerHTML=game.captured.map(p=>`<span class="chess-piece piece-${p.player}" style="display:inline-grid;width:28px;height:28px" title="${p.player} ${p.type}">${iconFor(p.type)}</span>`).join(''); document.getElementById('move-log').innerHTML=game.log.map((m,i)=>`<div>${i+1}. ${cap(m.player)} ${m.text}</div>`).join(''); document.getElementById('game-status').textContent=game.gameOver?(game.checkPlayer?`Checkmate! ${cap(game.current==='white'?'black':'white')} wins.`:'Stalemate. Draw.'):`Game in progress...${normalMode==='single'?' You are White; AI is Black.':''}${normalNetworkRole!=='offline'?` Online room: ${normalNetworkRole}${normalRoomId?' '+normalRoomId:''}.`:''}`; const onlineActive=normalNetworkRole!=='offline'; document.getElementById('undo-btn').disabled=onlineActive||!(game.undoStack&&game.undoStack.length)||aiThinking; document.getElementById('new-game-btn').disabled=onlineActive; document.getElementById('sound-btn').textContent=soundEnabled?'Sound: On':'Sound: Off'; scheduleNormalAiTurn(); }
+      const name=document.getElementById('current-player-name'); name.textContent=cap(game.current); name.className=game.current; document.getElementById('turn-counter').textContent=`Move: ${Math.floor(game.turn/2)+1}`; document.getElementById('captured-pieces').innerHTML=game.captured.map(p=>`<span class="chess-piece piece-${p.player}" style="display:inline-grid;width:28px;height:28px" title="${p.player} ${p.type}">${iconFor(p.type)}</span>`).join(''); document.getElementById('move-log').innerHTML=game.log.map((m,i)=>`<div>${i+1}. ${cap(m.player)} ${m.text}</div>`).join(''); const onlineGateText=(normalNetworkRole!=='offline'&&!normalOnlineReady())?(normalNetworkRole==='host'?`Room ${normalRoomId}: Waiting for opponent... moves are blocked until a guest connects.`:'Connecting... moves are blocked until the host is ready.'):null;
+      document.getElementById('game-status').textContent=onlineGateText||(game.gameOver?(game.checkPlayer?`Checkmate! ${cap(game.current==='white'?'black':'white')} wins.`:'Stalemate. Draw.'):`Game in progress...${normalMode==='single'?' You are White; AI is Black.':''}${normalNetworkRole!=='offline'?(normalOnlineReady()?` Online room: ${normalNetworkRole}${normalRoomId?' '+normalRoomId:''}. Opponent connected.`:` Online room: ${normalNetworkRole}${normalRoomId?' '+normalRoomId:''}. Waiting...`):''}`); const onlineActive=normalNetworkRole!=='offline'; document.getElementById('undo-btn').disabled=onlineActive||!(game.undoStack&&game.undoStack.length)||aiThinking; document.getElementById('new-game-btn').disabled=onlineActive; document.getElementById('sound-btn').textContent=soundEnabled?'Sound: On':'Sound: Off'; scheduleNormalAiTurn(); }
     // Online roles: the HOST plays white, the GUEST plays black. Offline
     // (local PvP / Player vs AI) normalMyColor() is null: no colour restriction.
     function normalMyColor(){ if(normalNetworkRole==='host')return 'white'; if(normalNetworkRole==='guest')return 'black'; return null; }
     function canControlNormalColor(player){ const mine=normalMyColor(); return mine?player===mine:true; }
+    // Online: moves are blocked until the opponent is connected.
+    function normalOnlineReady(){
+      if(normalNetworkRole==='host') return normalHostConnections.some(c=>c.open);
+      if(normalNetworkRole==='guest') return !!(normalRoomConn && normalRoomConn.open);
+      return true;
+    }
     // Single move entry point for a click on a target square. Online, a client
     // may only move its OWN colour: the guest sends the move to the host, the
     // host applies its own (white) moves locally. Local modes are unrestricted.
     function attemptMove(sr,sc,tr,tc){
+      if(!normalOnlineReady()){ updateNormalOnlineStatus(normalNetworkRole==='host'?'Waiting for opponent... moves are blocked until a guest connects.':'Connecting... moves are blocked until the host is ready.'); return false; }
       const piece=game.piece(sr,sc);
       if(!piece||!canControlNormalColor(piece.player)){ game.selected=null; game.targets=[]; render(); return false; }
       if(normalNetworkRole==='guest'){
@@ -270,6 +278,7 @@
     function clickSquare(r,c){
       unlockAudio();
       if(game.gameOver||aiThinking||isNormalAiTurn()) return;
+      if(!normalOnlineReady()){ updateNormalOnlineStatus(normalNetworkRole==='host'?'Waiting for opponent... moves are blocked until a guest connects.':'Connecting... moves are blocked until the host is ready.'); return; }
       const p=game.piece(r,c);
       if(game.selected){
         const [sr,sc]=game.selected;
@@ -312,11 +321,11 @@
     function updateNormalOnlineStatus(text){ const status=document.getElementById('game-status'); if(status) status.textContent=text; }
     function loadNormalPeerJs(){ if(window.Peer) return Promise.resolve(); return new Promise((resolve,reject)=>{ const existing=document.querySelector('script[data-peerjs]'); if(existing){ existing.addEventListener('load',resolve,{once:true}); existing.addEventListener('error',reject,{once:true}); return; } const script=document.createElement('script'); script.src=NORMAL_PEERJS_CDN; script.dataset.peerjs='true'; script.onload=resolve; script.onerror=()=>reject(new Error('PeerJS failed to load')); document.head.appendChild(script); }); }
     function normalStatePacket(){ return JSON.parse(JSON.stringify(serializeNormalGame())); }
-    function connectNormalHostConn(conn){ normalHostConnections.push(conn); conn.normalColor='black'; conn.on('open',()=>{ conn.send({type:'state', state:normalStatePacket()}); updateRoomStatus(); render(); }); conn.on('data',msg=>{ if(msg?.type==='move'){ const piece=game.piece(msg.fr,msg.fc); if(!piece||piece.player!==conn.normalColor||piece.player!==game.current){ if(conn.open) conn.send({type:'move-rejected', reason:'Not your colour or not your turn.'}); return; } const ok=game.move(msg.fr,msg.fc,msg.tr,msg.tc,msg.promo||null); if(ok==='promotion'){ /* Guest requested a promotion but didn't specify the piece yet. Reject and ask the guest to pick via the picker. */ if(conn.open) conn.send({type:'move-rejected', reason:'Specify a promotion piece.'}); return; } if(ok===true){ render(); broadcastNormalState(); } else if(conn.open) conn.send({type:'move-rejected', reason:'Not a legal move for the current turn.'}); } }); conn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); }); conn.on('close',()=>{ normalHostConnections=normalHostConnections.filter(c=>c!==conn); updateRoomStatus(); render(); updateNormalOnlineStatus('Opponent disconnected.'); }); }
+    function connectNormalHostConn(conn){ normalHostConnections.push(conn); conn.normalColor='black'; conn.on('open',()=>{ conn.send({type:'state', state:normalStatePacket()}); updateNormalOnlineStatus(`Room ${normalRoomId}: Opponent connected. You are White.`); render(); }); conn.on('data',msg=>{ if(msg?.type==='move'){ const piece=game.piece(msg.fr,msg.fc); if(!piece||piece.player!==conn.normalColor||piece.player!==game.current){ if(conn.open) conn.send({type:'move-rejected', reason:'Not your colour or not your turn.'}); return; } const ok=game.move(msg.fr,msg.fc,msg.tr,msg.tc,msg.promo||null); if(ok==='promotion'){ /* Guest requested a promotion but didn't specify the piece yet. Reject and ask the guest to pick via the picker. */ if(conn.open) conn.send({type:'move-rejected', reason:'Specify a promotion piece.'}); return; } if(ok===true){ render(); broadcastNormalState(); } else if(conn.open) conn.send({type:'move-rejected', reason:'Not a legal move for the current turn.'}); } }); conn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); }); conn.on('close',()=>{ normalHostConnections=normalHostConnections.filter(c=>c!==conn); updateRoomStatus(); render(); updateNormalOnlineStatus('Opponent disconnected.'); }); }
     function broadcastNormalState(){ if(normalNetworkRole!=='host') return; const packet={type:'state', state:normalStatePacket()}; for(const conn of normalHostConnections.filter(c=>c.open)) conn.send(packet); }
     function sendNormalMoveRequest(fr,fc,tr,tc,promo=null){ if(normalNetworkRole==='guest' && normalRoomConn?.open) normalRoomConn.send({type:'move',fr,fc,tr,tc,promo}); }
     async function hostNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=code || new URLSearchParams(location.search).get('room') || `normalchess-${Math.random().toString(36).slice(2,8)}`; normalNetworkRole='host'; normalRoomPeer=new Peer(normalRoomId); normalRoomPeer.on('open',()=>{ render(); }); normalRoomPeer.on('connection',connectNormalHostConn); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); }); render(); }
-    async function joinNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=(code || new URLSearchParams(location.search).get('room') || '').trim(); if(!normalRoomId){ updateNormalOnlineStatus('Missing room code.'); return; } normalNetworkRole='guest'; normalRoomPeer=new Peer(); normalRoomPeer.on('open',()=>{ normalRoomConn=normalRoomPeer.connect(normalRoomId,{reliable:true}); normalRoomConn.on('open',()=>{ document.getElementById('join-status').textContent = 'Connected. Waiting for host to start.'; render(); }); normalRoomConn.on('data',msg=>{ if(msg?.type==='state') applyNormalRemoteState(msg.state); else if(msg?.type==='move-rejected') updateNormalOnlineStatus(`Move rejected: ${msg.reason||'not your turn.'}`); else if(msg?.type==='start' && normalMode!=='multi'){ startNormalGame('multi'); } }); normalRoomConn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); }); normalRoomConn.on('close',()=>{ normalNetworkRole='offline'; render(); updateNormalOnlineStatus('Opponent disconnected.'); }); }); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); }); render(); }
+    async function joinNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=(code || new URLSearchParams(location.search).get('room') || '').trim(); if(!normalRoomId){ updateNormalOnlineStatus('Missing room code.'); return; } normalNetworkRole='guest'; return new Promise((resolve,reject)=>{ let settled=false; const ok=()=>{ if(!settled){settled=true; resolve();} }; const fail=(err)=>{ if(!settled){settled=true; reject(err);} }; if(normalRoomPeer){ try{ normalRoomPeer.destroy(); }catch(e){} } normalRoomPeer=new Peer(); normalRoomPeer.on('open',()=>{ normalRoomConn=normalRoomPeer.connect(normalRoomId,{reliable:true}); normalRoomConn.on('open',()=>{ updateNormalOnlineStatus(`Room ${normalRoomId}: Connected. You are Black.`); ok(); render(); }); normalRoomConn.on('data',msg=>{ if(msg?.type==='state') applyNormalRemoteState(msg.state); else if(msg?.type==='move-rejected') updateNormalOnlineStatus(`Move rejected: ${msg.reason||'not your turn.'}`); else if(msg?.type==='start' && normalMode!=='multi'){ startNormalGame('multi'); } }); normalRoomConn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); fail(err); }); normalRoomConn.on('close',()=>{ normalNetworkRole='offline'; render(); updateNormalOnlineStatus('Opponent disconnected.'); }); }); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); fail(err); }); setTimeout(()=>fail(new Error('timeout')),4000); render(); }); }
     function startNormalGame(mode){
       normalMode=mode;
       aiThinking=false;
@@ -401,12 +410,31 @@
       for(const conn of normalHostConnections.filter(c=>c.open)) conn.send(packet);
       broadcastNormalState();
     }
-    function joinPrivateRoom(){
-      const code = document.getElementById('room-code-input').value.trim();
-      if(!code){ document.getElementById('join-status').textContent = 'Enter a room code.'; return; }
-      document.getElementById('join-status').textContent = 'Connecting...';
-      joinNormalRoom(code);
-      // joinNormalRoom's data handler already processes 'start' -> startNormalGame('multi').
+    function joinPrivateRoom(code){
+      const roomCode = code || document.getElementById('room-code-input').value.trim();
+      if(!roomCode){ updateNormalOnlineStatus('Enter a room code.'); return; }
+      updateNormalOnlineStatus('Connecting...');
+      
+      // Retry for 30 seconds if host isn't ready
+      let attempts = 0;
+      const maxAttempts = 15; // 15 attempts × 2 seconds = 30 seconds
+      
+      function tryJoin(){
+        attempts++;
+        joinNormalRoom(roomCode).then(() => {
+          // Connection succeeded
+          updateNormalOnlineStatus(`Room ${roomCode}: Connected. You are Black.`);
+        }).catch(err => {
+          if(attempts < maxAttempts){
+            updateNormalOnlineStatus(`Connecting to room ${roomCode}... (attempt ${attempts}/${maxAttempts})`);
+            setTimeout(tryJoin, 2000);
+          } else {
+            updateNormalOnlineStatus('Could not connect after 30 seconds. The host may not be ready. Go back to the lobby and try again.');
+          }
+        });
+      }
+      
+      tryJoin();
     }
     bindClick('host-room-btn', startPrivateRoom);
     bindClick('join-room-btn', joinPrivateRoom);
@@ -434,7 +462,34 @@
       if(e.key.toLowerCase()==='u' && !aiThinking && game.undoStack?.length){ game.undo(); render(); }
       if(e.key.toLowerCase()==='n'){ aiThinking=false; game.newGame(); render(); }
     });
-    render();
+
+    // Read URL parameters on load and start the appropriate mode
+    function initFromUrl(){
+      const params = new URLSearchParams(location.search);
+      const mode = params.get('mode');
+      const room = params.get('room');
+      const role = params.get('role');
+
+      if(mode==='single'){
+        startNormalGame('single');
+      } else if(mode==='local'){
+        startNormalGame('multi');
+      } else if(room && role==='host'){
+        startNormalGame('multi');
+        hostNormalRoom(room).then(()=>{
+          document.getElementById('room-code').textContent=room;
+          updateNormalOnlineStatus(`Room ${room}: Waiting for opponent... moves are blocked until a guest connects.`);
+        });
+      } else if(room && role==='guest'){
+        startNormalGame('multi');
+        joinPrivateRoom(room);
+      } else {
+        // No valid params, show mode menu
+        render();
+      }
+    }
+
+    initFromUrl();
     console.log('[Normal Chess] boot ok',{squares:document.querySelectorAll('.square').length,pieces:Array.from(document.querySelectorAll('.chess-piece')).length});
   })();
   </script>
