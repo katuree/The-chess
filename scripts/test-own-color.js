@@ -129,8 +129,8 @@ const normalMatch = normalHtml.match(/<script>\s*([\s\S]*?)\s*<\/script>/);
 if (!normalMatch) throw new Error('No inline <script> found in normal-chess.html');
 const normalScript = normalMatch[1];
 
-function makeNormalSandbox(doc, PeerClass) {
-  const loc = { search: '', href: 'http://localhost/normal-chess.html' };
+function makeNormalSandbox(doc, PeerClass, search = '') {
+  const loc = { search, href: 'http://localhost/normal-chess.html' };
   const sb = {
     window: { location: loc, addEventListener() {}, Peer: PeerClass },
     location: loc, document: doc, console,
@@ -158,20 +158,22 @@ async function setupNormalRoom() {
     connect(id, opts) { this._connections.push(guestConn); return guestConn; }
   }
 
-  const hostSb = makeNormalSandbox(hostPage.doc, LocalPeer);
-  const guestSb = makeNormalSandbox(guestPage.doc, GuestPeer);
+  // The pages boot from URL parameters: the host page hosts the room code,
+  // the guest page joins it. There is no Start button — connecting IS the
+  // start: the host sends its state as soon as the guest connection opens.
+  const hostSb = makeNormalSandbox(hostPage.doc, LocalPeer, '?room=nc-color-room&role=host');
+  const guestSb = makeNormalSandbox(guestPage.doc, GuestPeer, '?room=nc-color-room&role=guest');
   const hostApi = hostSb.window.NormalChess;
   const guestApi = guestSb.window.NormalChess;
 
-  await hostApi.startPrivateRoom();
-  const hostPeer = allPeers[allPeers.length - 1];
-  assert.ok(hostPeer, 'Host must create a Peer');
+  await tick(); // let both pages finish async boot (PeerJS load + Peer creation)
+  const hostPeer = allPeers.find(p => p.id === 'nc-color-room');
+  assert.ok(hostPeer, 'Host must create a Peer for the room code');
+  const guestPeer = allPeers.find(p => p.id !== 'nc-color-room');
+  assert.ok(guestPeer, 'Guest must create a Peer');
 
-  guestPage.doc.getElementById('room-code-input').value = hostPeer.id;
-  await guestApi.joinPrivateRoom();
-  await tick();
-  const guestPeer = allPeers[allPeers.length - 1];
-  guestPeer.emit('open');
+  hostPeer.emit('open');
+  guestPeer.emit('open'); // guest connects to the room code
   await tick();
   guestConn.open = true;
   guestConn.emit('open');
@@ -179,12 +181,7 @@ async function setupNormalRoom() {
 
   hostConn.open = true;
   hostPeer.emit('connection', hostConn);
-  hostConn.emit('open');
-  await tick();
-
-  // Start the game through the real host handler; the guest enters via the
-  // 'start' message. Both boards are then at the initial position.
-  hostApi.startNormalPrivateRoom();
+  hostConn.emit('open'); // host sends initial state; guest board syncs
   await tick();
 
   return { hostPage, guestPage, hostApi, guestApi, hostConn, guestConn };
