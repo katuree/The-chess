@@ -1,6 +1,6 @@
 // Test the real host lobby flow with fake PeerJS connections:
-// click lobby-host-btn -> emit 'connection' on the fake peer -> emit 'data'
-// (join) on the fake connection -> check the Start button state.
+// boot ?room=CODE&role=host -> emit 'connection' on the fake peer -> emit
+// 'data' (join) on the fake connection -> check the Start button state.
 //
 // TASK 1: after a guest joins, lobby-start-btn.disabled must be false.
 //   Before the fix the 'join' branch calls handleHostJoin but never redraws
@@ -116,7 +116,7 @@ function makeFakeConn(peerId) {
 
 const windowStub = {
   addEventListener() {},
-  location: { search: '', href: 'http://localhost/four-player.html' },
+  location: { search: '', href: 'http://localhost/four-player.html', replace(url) { this.replaced = url; } },
   AudioContext: undefined, webkitAudioContext: undefined,
   Peer: FakePeer, URLSearchParams,
 };
@@ -142,6 +142,9 @@ const sandbox = {
 };
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
+// Boot the page as ?room=CODE&role=host: the lobby menu is gone, so the host
+// waiting room starts from the URL param instead of a button click.
+windowStub.location.search = '?room=thechess-host-flow&role=host';
 vm.runInContext(script, sandbox);
 
 const api = sandbox.window.FourHandedChess;
@@ -152,10 +155,16 @@ const { lobby, sync } = api;
 // Helpers
 // ---------------------------------------------------------------------------
 
-// Drive the real host flow: click lobby-host-btn, wait one microtask tick for
-// the async lobbyHost() to finish, then return the host peer + elements.
-function startHostFlow() {
-  documentStub.getElementById('lobby-host-btn').click();
+// Fresh page load with the given URL search string. The waiting rooms boot
+// from ?room=CODE&role=host|guest (no buttons); lobbyHost()/lobbyJoin() are
+// async, so their continuations finish within one microtask tick.
+function bootPage(search) {
+  scheduled = [];
+  peerInstances = [];
+  for (const k of Object.keys(elements)) delete elements[k];
+  windowStub.location.search = search;
+  windowStub.location.replaced = undefined;
+  vm.runInContext(script, sandbox);
 }
 
 function lastMsgOf(conn, type) {
@@ -170,8 +179,7 @@ function lastMsgOf(conn, type) {
 // leaves and after a guest changes colour).
 // ---------------------------------------------------------------------------
 function testTask1(next) {
-  startHostFlow();
-
+  // The module-load run already booted ?room=thechess-host-flow&role=host.
   setTimeout(() => {
     try {
       const peer = peerInstances[peerInstances.length - 1];
@@ -246,16 +254,10 @@ function testTask1(next) {
 // Timers are controlled (fakeSetTimeout) so the test never hangs.
 // ---------------------------------------------------------------------------
 function testTask2(next) {
-  // Fresh page load: re-run the script in a new sandbox so lobby state and
-  // the game are pristine.
-  scheduled = [];
-  peerInstances = [];
-  for (const k of Object.keys(elements)) delete elements[k];
-  vm.runInContext(script, sandbox);
+  // Fresh page load booted as host from the URL params.
+  bootPage('?room=thechess-host-flow&role=host');
   const api2 = sandbox.window.FourHandedChess;
   const game2 = api2.game;
-
-  startHostFlow();
 
   setTimeout(() => {
     try {
@@ -319,15 +321,10 @@ function testTask2(next) {
 // Test: guest leaves on their own turn, and the computer moves that colour.
 // ---------------------------------------------------------------------------
 function testTask3(next) {
-  // Fresh page load.
-  scheduled = [];
-  peerInstances = [];
-  for (const k of Object.keys(elements)) delete elements[k];
-  vm.runInContext(script, sandbox);
+  // Fresh page load booted as host from the URL params.
+  bootPage('?room=thechess-host-flow&role=host');
   const api3 = sandbox.window.FourHandedChess;
   const game3 = api3.game;
-
-  startHostFlow();
 
   setTimeout(() => {
     try {
@@ -388,20 +385,12 @@ function testTask3(next) {
 // started true, and keeps the same board and turn.
 // ---------------------------------------------------------------------------
 function testTask4(next) {
-  // Fresh page load.
-  scheduled = [];
-  peerInstances = [];
-  for (const k of Object.keys(elements)) delete elements[k];
-  vm.runInContext(script, sandbox);
+  // Fresh page load booted as a guest from ?room=CODE&role=guest: lobbyJoin()
+  // runs automatically at boot and creates the fake Peer; we then drive its
+  // 'open' and the roomConn 'open'/'data' events by hand.
+  bootPage('?room=thechess-test-room&role=guest');
   const api4 = sandbox.window.FourHandedChess;
   const game4 = api4.game;
-
-  // Join a room as a guest through the real wiring: click the join button
-  // with a room code and a name. lobbyJoin() creates the fake Peer; we then
-  // drive its 'open' and the roomConn 'open'/'data' events by hand.
-  documentStub.getElementById('lobby-room-code-input').value = 'thechess-test-room';
-  documentStub.getElementById('lobby-guest-name').value = 'Alice';
-  documentStub.getElementById('lobby-join-btn').click();
 
   setTimeout(() => {
     try {
@@ -422,7 +411,7 @@ function testTask4(next) {
       roomConn.emit('open');
       const joinMsg = roomConn.sent.find(m => m.type === 'join');
       assert.ok(joinMsg, 'Guest must send a join message');
-      assert.strictEqual(joinMsg.name, 'Alice', 'Join carries the guest name');
+      assert.strictEqual(joinMsg.name, 'Guest', 'Auto-join carries the default guest name');
 
       // First player-list with started:true — the guest enters the game screen.
       const players1 = {
@@ -478,15 +467,10 @@ function testTask4(next) {
 // check that red moved.
 // ---------------------------------------------------------------------------
 function testTask5(next) {
-  // Fresh page load.
-  scheduled = [];
-  peerInstances = [];
-  for (const k of Object.keys(elements)) delete elements[k];
-  vm.runInContext(script, sandbox);
+  // Fresh page load booted as host from the URL params.
+  bootPage('?room=thechess-host-flow&role=host');
   const api5 = sandbox.window.FourHandedChess;
   const game5 = api5.game;
-
-  startHostFlow();
 
   setTimeout(() => {
     try {
@@ -595,8 +579,8 @@ function testTask6(next) {
     return { els, doc };
   }
 
-  function makeSandbox(doc) {
-    const loc = { search: '', href: 'http://localhost/four-player.html' };
+  function makeSandbox(doc, search) {
+    const loc = { search: search || '', href: 'http://localhost/four-player.html', replace(url) { this.replaced = url; } };
     const sb = {
       window: { location: loc, addEventListener() {}, Peer: LocalPeer },
       location: loc, document: doc, console,
@@ -612,8 +596,10 @@ function testTask6(next) {
 
   const hostPage = makePage();
   const guestPage = makePage();
-  const hostSb = makeSandbox(hostPage.doc);
-  const guestSb = makeSandbox(guestPage.doc);
+  // Both pages boot from URL params: the host opens the room, the guest
+  // joins it — no button clicks, the lobby menu lives on another page now.
+  const hostSb = makeSandbox(hostPage.doc, '?room=thechess-test-room&role=host');
+  const guestSb = makeSandbox(guestPage.doc, '?room=thechess-test-room&role=guest');
   const hostApi = hostSb.window.FourHandedChess;
   const guestApi = guestSb.window.FourHandedChess;
   const hostGame = hostApi.game;
@@ -635,9 +621,9 @@ function testTask6(next) {
   guestPage.doc.getElementById('promotion-modal').classList.add('hidden');
   hostPage.doc.getElementById('promotion-modal').classList.add('hidden');
 
-  // --- Host: create the room ---
-  hostPage.doc.getElementById('lobby-host-btn').click();
-
+  // The host page created the room from its URL param at sandbox creation;
+  // lobbyHost()'s async continuation (a microtask) has finished by the time
+  // the first macrotask tick below runs.
   setTimeout(() => {
     try {
       // The host peer is the first LocalPeer created (by lobbyHost).
@@ -651,14 +637,9 @@ function testTask6(next) {
       hostPeer.emit('connection', hostConn);
       hostConn.emit('open'); // host sends 'welcome'
 
-      // --- Guest: join the room ---
-      guestPage.doc.getElementById('lobby-room-code-input').value = 'thechess-test-room';
-      guestPage.doc.getElementById('lobby-guest-name').value = 'Alice';
-      guestPage.doc.getElementById('lobby-join-btn').click();
-
-      // lobbyJoin is async (awaits loadPeerJs()); its continuation runs as a
-      // microtask. One macrotask tick below is enough for it to register the
-      // peer 'open' handler before we emit 'open'.
+      // The guest page already auto-joined from its URL param at sandbox
+      // creation; its async continuation has finished, so the guest peer
+      // is ready to emit 'open'.
       setTimeout(() => {
         try {
           // The guest peer is the second LocalPeer created (by lobbyJoin).
@@ -674,7 +655,7 @@ function testTask6(next) {
 
           const joinMsg = guestConn.sent.find(m => m.type === 'join');
           assert.ok(joinMsg, 'Guest must send a join message');
-          assert.strictEqual(joinMsg.name, 'Alice', 'Join carries the guest name');
+          assert.strictEqual(joinMsg.name, 'Guest', 'Auto-join carries the default guest name');
 
           // The host assigned a colour through the relay (join.preferred is
           // null, so red is the first free colour). The guest received

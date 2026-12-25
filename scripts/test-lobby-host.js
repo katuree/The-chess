@@ -173,7 +173,7 @@ function makeFakeConn(peerId) {
 
 const windowStub = {
   addEventListener() {},
-  location: { search: '', href: 'http://localhost/four-player.html' },
+  location: { search: '', href: 'http://localhost/four-player.html', replace(url) { this.replaced = url; } },
   AudioContext: undefined,
   webkitAudioContext: undefined,
   Peer: FakePeer, // <-- inject fake Peer so loadPeerJs() resolves immediately
@@ -195,28 +195,18 @@ vm.createContext(sandbox);
 
 // Run the script. It's an IIFE, so it executes immediately.
 // The script calls render() at the end which needs DOM elements — our stubs
-// handle that. It also wires up event listeners on lobby buttons.
+// handle that.
+//
+// The lobby menu is gone: the host waiting room boots from the URL param
+// ?room=CODE&role=host, which calls lobbyHost() automatically. lobbyHost()
+// is async — it calls `await loadPeerJs()`. Since window.Peer is set,
+// loadPeerJs() returns Promise.resolve() immediately, but the async function
+// still needs a microtask tick — the setTimeout(0) below drains it.
+windowStub.location.search = '?room=thechess-lobby-host&role=host';
 vm.runInContext(script, sandbox);
 
 const api = sandbox.window.FourHandedChess;
 if (!api || !api.lobby) throw new Error('FourHandedChess.lobby not exported');
-
-// The lobby functions are closures inside the IIFE, but they're exported via
-// window.FourHandedChess.lobby. However, lobbyHost() is NOT exported — it's
-// an async function inside the IIFE. We need to trigger it via the button
-// click listener that was wired up in the script.
-//
-// The script does:
-//   document.getElementById('lobby-host-btn').addEventListener('click',()=>{unlockAudio();lobbyHost();});
-//
-// So we can trigger lobbyHost() by clicking the host button. But lobbyHost()
-// is async — it calls `await loadPeerJs()`. Since window.Peer is set,
-// loadPeerJs() returns Promise.resolve() immediately. But the async function
-// still needs a microtask tick.
-
-// Click the host button to trigger lobbyHost().
-const hostBtn = documentStub.getElementById('lobby-host-btn');
-hostBtn.click();
 
 // Wait for the async lobbyHost() to complete (microtask).
 // We use setTimeout(0) to let the microtask queue drain.

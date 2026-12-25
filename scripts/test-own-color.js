@@ -227,7 +227,7 @@ function fakeSetTimeout(fn, ms) { scheduled.push({ fn, ms }); return scheduled.l
 
 const windowStub = {
   addEventListener() {},
-  location: { search: '', href: 'http://localhost/four-player.html' },
+  location: { search: '', href: 'http://localhost/four-player.html', replace(url) { this.replaced = url; } },
   AudioContext: undefined, webkitAudioContext: undefined,
   Peer: FakePeer, URLSearchParams,
 };

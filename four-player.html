@@ -203,21 +203,14 @@
   <link rel="stylesheet" href="./css/paper.css">
 </head>
 <body>
-  <!-- Online lobby screen: host/guest join, colour assignment, start. Shown by default; hidden when the game starts. -->
-  <div id="lobby-screen">
+  <!-- Waiting room: shown for ?room=CODE&role=host|guest. The mode menu lives in
+       four-player-lobby.html. The board stays hidden until the host starts. -->
+  <div id="lobby-screen" class="hidden">
     <nav class="top-nav"><a href="./index.html">← Choose Game</a> · <a href="./normal-chess.html">Normal Chess</a></nav>
     <header class="game-header">
       <h1>The Chess</h1>
       <div class="team-indicator">4-Player Online · 14x14 board · Free-for-all — every colour is an enemy</div>
     </header>
-    <div class="lobby-panel">
-      <h3>Play Online</h3>
-      <div class="lobby-row">
-        <button class="btn host" id="lobby-host-btn" type="button">Host a Game</button>
-        <button class="btn join" id="lobby-join-open-btn" type="button">Join a Game</button>
-        <button class="btn secondary" id="lobby-local-btn" type="button">Play Locally</button>
-      </div>
-    </div>
     <div class="lobby-panel hidden" id="lobby-host-panel">
       <h3>Your Room</h3>
       <div class="lobby-status" id="lobby-host-status">Creating room...</div>
@@ -231,14 +224,9 @@
       <div class="lobby-status" id="lobby-start-hint">Waiting for players...</div>
     </div>
     <div class="lobby-panel hidden" id="lobby-guest-panel">
-      <h3>Join a Room</h3>
-      <div class="lobby-status" id="lobby-guest-status">Enter a room code below.</div>
-      <div class="lobby-row">
-        <input class="lobby-input" id="lobby-room-code-input" placeholder="Paste room code here" autocomplete="off" />
-        <button class="btn join" id="lobby-join-btn" type="button">Join</button>
-      </div>
-      <div style="color:#aebce0;font-weight:800">Your name:</div>
-      <input class="lobby-input" id="lobby-guest-name" placeholder="Your name" autocomplete="off" />
+      <h3>Room</h3>
+      <div class="lobby-status" id="lobby-guest-status">Connecting to room...</div>
+      <div class="lobby-code-box" id="lobby-guest-room-code">—</div>
       <div style="color:#aebce0;font-weight:800">Preferred colour:</div>
       <div class="lobby-color-grid" id="lobby-guest-color-grid"></div>
       <div style="color:#aebce0;font-weight:800">Players:</div>
@@ -247,7 +235,7 @@
     </div>
   </div>
   <div class="game-container hidden" id="four-player-game-screen">
-    <nav class="top-nav"><a href="./index.html">← Choose Game</a> · <a href="./normal-chess.html">Normal Chess</a> · <a href="./four-player.html" id="lobby-back-link">Back to Lobby</a></nav>
+    <nav class="top-nav"><a href="./index.html">← Choose Game</a> · <a href="./normal-chess.html">Normal Chess</a> · <a href="./four-player-lobby.html" id="lobby-back-link">Back to Lobby</a></nav>
     <header class="game-header">
       <h1>The Chess</h1>
       <div class="turn-indicator"><span id="current-player-name">Yellow</span>'s Turn <span id="turn-counter">Move: 1</span></div>
@@ -1068,6 +1056,8 @@
 
     // Host: handle a new connection. Returns the updated lobby state or null if full.
     function handleHostJoin(conn, name, preferred) {
+      // Joins are refused once the game has started.
+      if (lobbyStarted) return { error: 'Game already started' };
       const guestCount = Object.values(lobbyPlayers).filter(p => !p.isHost).length;
       if (guestCount >= 3) return { error: 'Room is full' };
       const result = assignColor(preferred, lobbyColorTaken, lobbyPlayers);
@@ -1101,8 +1091,10 @@
     // Guest: handle incoming player-list from host.
     function handleGuestPlayerList(players, started) {
       lobbyPlayers = players;
-      // Find my color
-      const myEntry = Object.entries(players).find(([id, p]) => p.name === lobbyGuestName || id === lobbyGuestPeerId);
+      // Find my colour. Match by peer id FIRST: several guests can share the
+      // default name "Guest", so name matching alone can pick the wrong entry.
+      const myEntry = Object.entries(players).find(([id]) => id === lobbyGuestPeerId)
+        || Object.entries(players).find(([, p]) => p.name === lobbyGuestName);
       if (myEntry) {
         lobbyGuestPreferred = myEntry[1].color;
       }
@@ -1224,12 +1216,19 @@
           grid.appendChild(btn);
         });
       }
+      // Highlight the colour the host assigned to this guest.
+      if (grid && lobbyGuestPreferred) {
+        grid.querySelectorAll('.lobby-color-btn').forEach(b => {
+          if (b.textContent === lobbyGuestPreferred) b.classList.add('selected');
+          else b.classList.remove('selected');
+        });
+      }
     }
 
-    // Host: set up the lobby room.
-    async function lobbyHost() {
-      await loadPeerJs();
-      const code = `thechess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    // Host: set up the waiting room. The room code comes from the URL
+    // (?room=CODE&role=host); a code is generated only as a fallback.
+    async function lobbyHost(roomCode) {
+      const code = roomCode || `thechess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       resetLobbyState();
       roomId = code;
       networkRole = 'host';
@@ -1242,6 +1241,12 @@
       document.getElementById('lobby-host-panel').classList.remove('hidden');
       document.getElementById('lobby-start-btn').disabled = true;
       renderHostLobby();
+      try {
+        await loadPeerJs();
+      } catch (e) {
+        document.getElementById('lobby-host-status').textContent = 'Error: could not load PeerJS.';
+        return;
+      }
       roomPeer = new Peer(code);
       roomPeer.on('open', () => {
         // Room is live. No navigation — just update the UI.
@@ -1332,6 +1337,7 @@
       lobbyGuestPreferred = preferred || null;
       lobbyStarted = false;
       document.getElementById('lobby-guest-panel').classList.remove('hidden');
+      document.getElementById('lobby-guest-room-code').textContent = code;
       document.getElementById('lobby-guest-status').textContent = 'Connecting to room...';
       roomPeer = new Peer();
       roomPeer.on('open', () => {
@@ -1375,30 +1381,47 @@
     async function toggleFullscreen(){const container=document.querySelector('.board-container');try{if(document.fullscreenElement)await document.exitFullscreen();else await container.requestFullscreen();}catch(err){}updateFullscreenButton();}
 
     // ---- INIT ----
+    // The mode menu lives in four-player-lobby.html. This page boots purely
+    // from URL params: ?mode=single | ?mode=local | ?room=CODE&role=host|guest.
     const params=new URLSearchParams(location.search);
     const mode=params.get('mode');
     const role=params.get('role');
     const room=params.get('room');
 
-    // Legacy URL support: if the page was opened with ?mode=..., honour it directly.
-    if(mode==='single'){showGameScreen();gameMode='single';humanPlayer='yellow';restartForMode();}
-    else if(mode==='local'){showGameScreen();gameMode='local';restartForMode();}
-    else{
-      // Default: show the lobby screen.
-      document.getElementById('lobby-screen').classList.remove('hidden');
-      document.getElementById('four-player-game-screen').classList.add('hidden');
-    }
-
     function showGameScreen(){
       document.getElementById('lobby-screen').classList.add('hidden');
       document.getElementById('four-player-game-screen').classList.remove('hidden');
     }
+    function showWaitingRoom(){
+      document.getElementById('lobby-screen').classList.remove('hidden');
+      document.getElementById('four-player-game-screen').classList.add('hidden');
+    }
+
+    if(mode==='single'){
+      // I am Yellow; the computer plays the other three colours.
+      showGameScreen();gameMode='single';humanPlayer='yellow';restartForMode();
+    }
+    else if(mode==='local'){
+      // Four people on one device; no computer players.
+      showGameScreen();gameMode='local';restartForMode();
+    }
+    else if(room&&role==='host'){
+      // Host waiting room: board hidden until Start.
+      showWaitingRoom();lobbyHost(room);
+    }
+    else if(room){
+      // Guest waiting room (?role=guest, or a legacy ?room=CODE link): the
+      // board stays hidden until the host presses Start.
+      showWaitingRoom();lobbyJoin(room,'',null);
+    }
+    else{
+      // No mode and no room: nothing to boot. Go back to the menu page.
+      location.replace('./four-player-lobby.html');
+    }
 
     render();
 
-    // Lobby button wiring.
-    document.getElementById('lobby-host-btn').addEventListener('click',()=>{unlockAudio();lobbyHost();});
-    document.getElementById('lobby-local-btn').addEventListener('click',()=>{unlockAudio();showGameScreen();gameMode='local';restartForMode();});
+    // Waiting-room wiring (host-only Start; guest has no Start button).
     document.getElementById('lobby-start-btn').addEventListener('click',()=>{
       if(handleHostStart()){showGameScreen();gameMode='room';restartForMode();}
     });
@@ -1409,17 +1432,6 @@
         document.getElementById('lobby-copy-btn').textContent='Copied!';
         setTimeout(()=>{document.getElementById('lobby-copy-btn').textContent='Copy Invite Link';},2000);
       });
-    });
-    document.getElementById('lobby-join-open-btn').addEventListener('click',()=>{
-      // Open the guest panel without needing a ?room= URL param.
-      document.getElementById('lobby-guest-panel').classList.remove('hidden');
-      document.getElementById('lobby-guest-status').textContent='Enter a room code below.';
-    });
-    document.getElementById('lobby-join-btn').addEventListener('click',()=>{
-      const code=document.getElementById('lobby-room-code-input').value.trim();
-      const name=document.getElementById('lobby-guest-name').value.trim();
-      if(!code){document.getElementById('lobby-guest-status').textContent='Please enter a room code.';return;}
-      lobbyJoin(code,name,lobbyGuestPreferred);
     });
     // Render guest colour preference buttons once on load.
     (function initGuestColorGrid(){
@@ -1438,12 +1450,6 @@
         grid.appendChild(btn);
       });
     })();
-    // If the URL has a ?room= param, pre-fill the join input and show the guest panel.
-    if(room){
-      document.getElementById('lobby-guest-panel').classList.remove('hidden');
-      document.getElementById('lobby-room-code-input').value=room;
-      document.getElementById('lobby-guest-status').textContent='Code pasted! Click Join to connect.';
-    }
 
     document.getElementById('new-game-btn').addEventListener('click',()=>{unlockAudio();restartForMode();});
     document.getElementById('sound-btn').addEventListener('click',toggleSound);

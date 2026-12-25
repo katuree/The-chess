@@ -27,7 +27,7 @@ const documentStub = {
 };
 const windowStub = {
   addEventListener() {},
-  location: { search: '', href: '' },
+  location: { search: '', href: '', replace(url) { this.replaced = url; } },
   AudioContext: undefined,
   webkitAudioContext: undefined,
   Peer: undefined,

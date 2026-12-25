@@ -104,7 +104,7 @@ function makeFakeConn(peerId) {
 
 const windowStub = {
   addEventListener() {},
-  location: { search: '', href: 'http://localhost/four-player.html' },
+  location: { search: '', href: 'http://localhost/four-player.html', replace(url) { this.replaced = url; } },
   AudioContext: undefined, webkitAudioContext: undefined,
   Peer: FakePeer, URLSearchParams,
 };

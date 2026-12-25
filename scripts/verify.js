@@ -28,11 +28,16 @@ assert(!fs.existsSync(path.join(root, 'scripts', 'firebase-config.js')), 'script
 assert(!fs.existsSync(path.join(root, 'scripts', 'auth.js')), 'scripts/auth.js should be removed');
 assert(!fs.existsSync(path.join(root, 'scripts', 'auth-guard.js')), 'scripts/auth-guard.js should be removed');
 assert(html.includes('href="./index.html"') && html.includes('href="./normal-chess.html"'), '4-player chess page should link back to chooser and normal chess page');
-assert(html.includes('id="lobby-screen"'), '4-player chess should open with an online lobby screen before the board');
-assert(html.includes('id="lobby-host-btn"') && html.includes('Host a Game'), '4-player lobby should have a Host button');
-assert(html.includes('id="lobby-join-open-btn"') && html.includes('Join a Game'), '4-player lobby should have a Join button');
-assert(html.includes('id="lobby-local-btn"') && html.includes('Play Locally'), '4-player lobby should have a Local button');
-assert(html.includes('id="lobby-start-btn"') && html.includes('id="lobby-room-code-input"'), '4-player lobby should have a host Start button and a room-code join input');
+assert(html.includes('id="lobby-screen"'), '4-player page should contain the waiting-room screen');
+// The mode menu lives in four-player-lobby.html; four-player.html boots from URL params.
+assert(!html.includes('lobby-host-btn') && !html.includes('lobby-join-open-btn') && !html.includes('lobby-local-btn') && !html.includes('lobby-join-btn') && !html.includes('lobby-room-code-input'), '4-player page should not contain the old lobby menu buttons');
+assert(!html.includes('Host a Game') && !html.includes('Join a Game') && !html.includes('Play Locally'), '4-player page should not contain the old lobby menu labels');
+assert(html.includes('id="lobby-host-panel"') && html.includes('id="lobby-guest-panel"') && html.includes('id="lobby-start-btn"'), '4-player page should keep the host/guest waiting-room panels with a host Start button');
+assert(html.includes('id="lobby-guest-room-code"'), 'Guest waiting room should display the room code');
+assert(html.includes("params.get('mode')") && html.includes("params.get('role')") && html.includes("params.get('room')"), '4-player page should boot from ?mode / ?room+?role URL params');
+assert(html.includes("location.replace('./four-player-lobby.html')"), '4-player page with no params should go back to the lobby menu page');
+assert(html.includes('Game already started'), 'Joins after Start should be refused');
+assert(html.includes('id="lobby-back-link"') && html.includes('href="./four-player-lobby.html"'), 'Back to Lobby should link to four-player-lobby.html');
 assert(!html.includes('four-player-mode-menu') && !html.includes('four-player-vs-ai-btn') && !html.includes('four-local-4-player-btn') && !html.includes('four-quick-match-btn') && !html.includes('four-room-btn'), '4-player chess should not contain the old mode menu');
 assert(html.includes('id="four-player-game-screen"') && html.includes('class="game-container hidden"'), '4-player chess game screen should be hidden until the lobby starts the game');
 assert(html.includes('lobbyHost') && html.includes('lobbyJoin') && html.includes('renderHostLobby') && html.includes('renderGuestLobby'), '4-player chess should have lobby host/join functions');
@@ -64,8 +69,8 @@ assert(html.includes('id="sound-btn"'), 'Missing sound effects toggle button');
 assert(html.includes('function playSound'), 'Missing sound effects helper');
 assert(html.includes('AudioContext||window.webkitAudioContext'), 'Sound effects should use browser WebAudio');
 assert(html.includes('playSound(this.gameOver||this.checkmatePlayer'), 'Moves should trigger sound effects after game state updates');
-assert(html.includes('id="lobby-host-btn"'), 'Missing host room button');
-assert(html.includes('id="lobby-room-code-input"'), 'Missing join room code input');
+assert(html.includes('id="lobby-start-btn"'), 'Missing host Start button');
+assert(html.includes('id="lobby-guest-room-code"'), 'Missing guest room-code display');
 assert(html.includes('PEERJS_CDN'), 'Room hosting should load PeerJS for WebRTC rooms');
 assert(html.includes('function serializeGame()'), 'Room hosting should serialize the authoritative game state');
 assert(html.includes('function broadcastState()'), 'Room hosting should broadcast host state to guests');
@@ -156,7 +161,7 @@ function loadGameForBehaviorTests() {
     setTimeout(fn) { fn(); return 0; },
     document: createFakeDocument(),
     window: {},
-    location: { search: '' },
+    location: { search: '', replace(url) { this.replaced = url; } },
     navigator: { clipboard: { writeText() {} } },
     URLSearchParams
   };
@@ -259,8 +264,8 @@ const requiredSnippets = [
   'toggleSound()',
   'unlockAudio()',
   'AudioContext',
-  'lobby-host-btn',
-  'lobby-room-code-input',
+  'lobby-start-btn',
+  'lobby-guest-room-code',
   'lobby-copy-btn',
   'PEERJS_CDN',
   'serializeGame()',
