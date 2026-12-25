@@ -63,3 +63,5 @@ body .board-container{background:var(--sheet);border:0;border-radius:2px;box-sha
 body .mini-board{background:#fff;border:1px solid #8f939b;box-shadow:none}
 body .mini-board .sq:nth-child(odd){background:#f5f5f3}
 body .mini-board .sq:nth-child(even){background:#cfd1d5}
+
+body .score-panel * { filter: brightness(.65); }
