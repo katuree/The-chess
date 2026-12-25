@@ -167,8 +167,8 @@ async function setupRoom() {
   }
 
   // Both pages boot from URL parameters: the host page hosts the room code,
-  // the guest page joins it. There is no Start button — the connection
-  // itself starts the game (host sends state as soon as the conn opens).
+  // the guest page joins it. The guest waits in the waiting room; the host
+  // presses Start (normalHostStart), which sends the initial state packet.
   const hostSb = makeSandbox(hostPage.doc, LocalPeer, '?room=nc-test-room&role=host');
   const guestSb = makeSandbox(guestPage.doc, GuestPeer, '?room=nc-test-room&role=guest');
   const hostApi = hostSb.window.NormalChess;
@@ -193,7 +193,12 @@ async function setupRoom() {
   // so broadcastNormalState() reaches the guest through the relay.
   hostConn.open = true;
   hostPeer.emit('connection', hostConn);
-  hostConn.emit('open'); // host sends initial state
+  hostConn.emit('open'); // waiting room: guest listed, Start enabled
+  await tick();
+
+  // The host presses Start: the guest leaves the waiting room and receives
+  // the initial state in the same packet.
+  assert.strictEqual(hostApi.normalHostStart(), true, 'Host Start must succeed with a connected guest');
   await tick();
 
   return { hostPage, guestPage, hostApi, guestApi, hostSb, guestSb, hostConn, guestConn, hostPeer, guestPeer };
@@ -214,8 +219,8 @@ async function setupRoom() {
     assert.strictEqual(guestGame.turn, 0, 'Guest sees initial turn (white)');
     assert.strictEqual(guestGame.current, 'white', 'Guest sees white to move');
 
-    // The guest received the initial state through the relay automatically;
-    // the game is live (no Start button in the two-page flow).
+    // The guest left the waiting room via the host's Start packet; the game
+    // is live at the initial position.
     assert.strictEqual(guestGame.turn, 0, 'Guest game live at white turn');
 
     // Host (white) moves: pawn (6,4) -> (5,4).

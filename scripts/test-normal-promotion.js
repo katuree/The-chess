@@ -75,9 +75,10 @@ function makeSb(doc, P, search = '') {
 
 const tick = () => new Promise(r => setImmediate(r));
 
-// Boots both pages from URL params (two-page flow: lobby -> game). The host
-// page hosts the room code; the guest page joins it. No Start button: the
-// host sends state as soon as the guest connection opens.
+// Boots both pages from URL params (two-page flow: lobby -> waiting room ->
+// Start). The host page hosts the room code; the guest page joins it and waits
+// in the waiting room; the host presses Start (normalHostStart), which sends
+// the initial state packet that brings the guest into the game.
 async function setupRoom(hp, gp) {
   allPeers.length = 0;
   const hc = makeFakeConn('r'), gc = makeFakeConn('r');
@@ -96,6 +97,8 @@ async function setupRoom(hp, gp) {
   gc.open = true; gc.emit('open');
   await tick();
   hc.open = true; hostPeer.emit('connection', hc); hc.emit('open');
+  await tick();
+  hApi.normalHostStart(); // host presses Start: guest enters the game
   await tick();
   return { hsb, gsb, hApi, gApi, hc, gc, hostPeer, guestPeer };
 }

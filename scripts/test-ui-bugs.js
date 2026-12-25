@@ -134,8 +134,9 @@ async function setupRoom() {
     }
   }
 
-  // Both pages boot from URL params (two-page flow: lobby -> game). There is
-  // no Start button: the host sends state as soon as the guest conn opens.
+  // Both pages boot from URL params (two-page flow: lobby -> waiting room ->
+  // Start). The guest waits in the waiting room; the host presses Start
+  // (normalHostStart), which sends the initial state packet.
   const hostSb = makeSandbox(hostPage.doc, LocalPeer, '?room=nc-test-room&role=host');
   const guestSb = makeSandbox(guestPage.doc, GuestPeer, '?room=nc-test-room&role=guest');
   const hostApi = hostSb.window.NormalChess;
@@ -157,7 +158,12 @@ async function setupRoom() {
   // --- Deliver the host side of the relay ---
   hostConn.open = true;
   hostPeer.emit('connection', hostConn);
-  hostConn.emit('open');
+  hostConn.emit('open'); // waiting room: guest listed, Start enabled
+  await tick();
+
+  // The host presses Start: the guest leaves the waiting room and receives
+  // the initial state in the same packet.
+  assert.strictEqual(hostApi.normalHostStart(), true, 'Host Start must succeed with a connected guest');
   await tick();
 
   return { hostPage, guestPage, hostApi, guestApi, hostSb, guestSb, hostConn, guestConn, hostPeer, guestPeer };
@@ -180,18 +186,26 @@ async function bootHostOnly() {
 }
 
 // ---------------------------------------------------------------------------
-// Test 1: Host moves are blocked until a guest connects (real clicks).
+// Test 1: Waiting room — host moves are blocked until a guest connects AND
+// the host presses Start (real clicks).
 // ---------------------------------------------------------------------------
 (async () => {
   {
     const { hostPage, hostApi } = await bootHostOnly();
-    // Status shows the host is waiting; real clicks on the board do nothing.
-    const status = hostPage.doc.getElementById('game-status').textContent;
-    assert.ok(status.includes('Waiting for opponent') && status.includes('blocked'),
-      'Host status must show waiting/blocked, got: ' + status);
+    // The board is hidden in the waiting room; Start is disabled with no guest.
+    assert.ok(hostPage.doc.getElementById('normal-game-screen').classList.contains('hidden'),
+      'Board must stay hidden in the waiting room');
+    assert.strictEqual(hostPage.doc.getElementById('normal-lobby-start-btn').disabled, true,
+      'Start must be disabled while no guest is connected');
+    assert.ok(hostPage.doc.getElementById('normal-lobby-start-hint').textContent.includes('Waiting for a guest'),
+      'Host hint must say it is waiting for a guest');
+    // Real clicks on the (hidden) board do nothing; the blocked message lands
+    // in the waiting-room host status.
     squareAt(hostPage, 6, 4).click();
     assert.strictEqual(hostApi.game.selected, null, 'Host click blocked before guest connects');
     assert.strictEqual(hostApi.game.turn, 0, 'No move applied before guest connects');
+    assert.ok(hostPage.doc.getElementById('normal-lobby-host-status').textContent.includes('blocked'),
+      'Waiting-room host status must show moves blocked, got: ' + hostPage.doc.getElementById('normal-lobby-host-status').textContent);
 
     // A guest connection arrives exactly as real PeerJS delivers it.
     const conn = makeFakeConn('nc-test-room');
@@ -201,12 +215,21 @@ async function bootHostOnly() {
     conn.emit('open');
     await tick();
 
+    // Guest connected: Start is now enabled...
+    assert.strictEqual(hostPage.doc.getElementById('normal-lobby-start-btn').disabled, false,
+      'Start must be enabled once a guest is connected');
+    // ...but moves are still blocked until the host presses Start.
+    squareAt(hostPage, 6, 4).click();
+    assert.strictEqual(hostApi.game.selected, null, 'Host click blocked before pressing Start');
+    assert.strictEqual(hostApi.normalHostStart(), true, 'Host presses Start');
+    await tick();
+
     // Now real clicks select and move.
     squareAt(hostPage, 6, 4).click();
-    assert.ok(hostApi.game.selected, 'Host can select after guest connects');
+    assert.ok(hostApi.game.selected, 'Host can select after pressing Start');
     squareAt(hostPage, 5, 4).click();
-    assert.strictEqual(hostApi.game.turn, 1, 'Host white move applied after guest connects');
-    console.log('PASS: Test 1 — host moves blocked until guest connects, then real clicks work');
+    assert.strictEqual(hostApi.game.turn, 1, 'Host white move applied after Start');
+    console.log('PASS: Test 1 — waiting room blocks moves until guest connects + Start, then real clicks work');
   }
 
   // -------------------------------------------------------------------------

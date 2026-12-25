@@ -159,8 +159,8 @@ async function setupNormalRoom() {
   }
 
   // The pages boot from URL parameters: the host page hosts the room code,
-  // the guest page joins it. There is no Start button — connecting IS the
-  // start: the host sends its state as soon as the guest connection opens.
+  // the guest page joins it. The guest waits in the waiting room; the host
+  // presses Start (normalHostStart), which sends the initial state packet.
   const hostSb = makeNormalSandbox(hostPage.doc, LocalPeer, '?room=nc-color-room&role=host');
   const guestSb = makeNormalSandbox(guestPage.doc, GuestPeer, '?room=nc-color-room&role=guest');
   const hostApi = hostSb.window.NormalChess;
@@ -181,7 +181,12 @@ async function setupNormalRoom() {
 
   hostConn.open = true;
   hostPeer.emit('connection', hostConn);
-  hostConn.emit('open'); // host sends initial state; guest board syncs
+  hostConn.emit('open'); // waiting room: guest listed, Start enabled
+  await tick();
+
+  // The host presses Start: the guest leaves the waiting room and receives
+  // the initial state in the same packet.
+  assert.strictEqual(hostApi.normalHostStart(), true, 'Host Start must succeed with a connected guest');
   await tick();
 
   return { hostPage, guestPage, hostApi, guestApi, hostConn, guestConn };

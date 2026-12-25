@@ -73,6 +73,18 @@
     .promotion-choice { width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; font-size: 2.3rem; border: 2px solid rgba(255,255,255,.2); border-radius: 12px; cursor: pointer; background: rgba(255,255,255,.07); }
     .promotion-choice:hover { border-color: #36d9a0; background: rgba(54,217,160,.15); }
 
+    /* ---- ONLINE WAITING ROOM (same style as the 4-player lobby) ---- */
+    #normal-lobby-screen { max-width: 640px; margin: 0 auto; display: grid; gap: 14px; }
+    .lobby-panel { border: 1px solid rgba(255,255,255,.16); border-radius: 18px; padding: 18px; background: rgba(255,255,255,.065); display: grid; gap: 10px; }
+    .lobby-panel h3 { color: #ffe45c; font-size: 1rem; margin: 0; }
+    .lobby-code-box { padding: 10px; border-radius: 10px; background: rgba(0,0,0,.28); font-family: Consolas, monospace; font-size: 1.05rem; color: #ffe45c; word-break: break-all; border: 1px solid rgba(255,255,255,.12); text-align: center; }
+    .lobby-status { min-height: 42px; padding: 9px; border-radius: 10px; background: rgba(0,0,0,.28); line-height: 1.4; color: #dce6ff; font-size: .9rem; }
+    .lobby-player-list { display: grid; gap: 4px; font-size: .9rem; }
+    .lobby-player-row { display: flex; justify-content: space-between; padding: 5px 8px; border-radius: 8px; background: rgba(0,0,0,.18); }
+    .lobby-panel .btn { border: 0; border-radius: 10px; padding: 12px 16px; color: #fff; font-weight: 800; font-size: 1rem; cursor: pointer; }
+    .lobby-panel .btn.start { background: linear-gradient(135deg, #7d5cff, #4729b8); }
+    .lobby-panel .btn.secondary { background: linear-gradient(135deg, #8b98ad, #4e5b70); }
+
     #undo-btn { background:linear-gradient(135deg,#ff4b4b,#b91f2b); } #sound-btn { background:linear-gradient(135deg,#7d5cff,#4729b8); }
     .controls { display:grid; gap:10px; }
     @media(max-width:960px){ .game-main{flex-direction:column;align-items:center}.sidebar{width:min(720px,100%)}.board{min-width:min(94vw,560px);min-height:min(94vw,560px);width:min(94vw,720px);height:min(94vw,720px)} .board-container{padding:10px} }
@@ -80,7 +92,31 @@
   <link rel="stylesheet" href="./css/paper.css">
 </head>
 <body>
-  <div id="normal-game-screen" class="game-container">
+  <!-- Waiting room: shown for ?room=CODE&role=host|guest. White = host, Black =
+       guest. The board stays hidden until the host presses Start. -->
+  <div id="normal-lobby-screen" class="hidden">
+    <nav class="top-nav"><a href="./normal-lobby.html">← Back to Lobby</a></nav>
+    <header class="game-header"><h1>Normal Chess</h1><div class="turn-indicator">Online · White = host, Black = guest</div></header>
+    <div class="lobby-panel hidden" id="normal-lobby-host-panel">
+      <h3>Your Room</h3>
+      <div class="lobby-status" id="normal-lobby-host-status">Creating room...</div>
+      <div class="lobby-code-box" id="normal-lobby-room-code">—</div>
+      <button class="btn secondary" id="normal-lobby-copy-btn" type="button">Copy Invite Link</button>
+      <div style="color:#aebce0;font-weight:800">Players:</div>
+      <div class="lobby-player-list" id="normal-lobby-host-players"></div>
+      <button class="btn start" id="normal-lobby-start-btn" type="button" disabled>Start Game</button>
+      <div class="lobby-status" id="normal-lobby-start-hint">Waiting for a guest...</div>
+    </div>
+    <div class="lobby-panel hidden" id="normal-lobby-guest-panel">
+      <h3>Room</h3>
+      <div class="lobby-status" id="normal-lobby-guest-status">Connecting to room...</div>
+      <div class="lobby-code-box" id="normal-lobby-guest-room-code">—</div>
+      <div style="color:#aebce0;font-weight:800">Players:</div>
+      <div class="lobby-player-list" id="normal-lobby-guest-players"></div>
+      <div class="lobby-status" id="normal-lobby-guest-waiting">Waiting for host to start...</div>
+    </div>
+  </div>
+  <div id="normal-game-screen" class="game-container hidden">
     <nav class="top-nav"><a href="./normal-lobby.html" id="back-to-lobby-link">← Back to Lobby</a></nav>
     <header class="game-header"><h1>Normal Chess</h1><div class="turn-indicator"><span id="current-player-name">White</span>'s Turn <span id="turn-counter">Move: 1</span></div></header>
     <main class="game-main">
@@ -197,7 +233,9 @@
     const PIECE_VALUES={pawn:100,knight:320,bishop:330,rook:500,queen:900,king:20000};
     const NORMAL_PEERJS_CDN='https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
     let normalNetworkRole='offline', normalRoomPeer=null, normalRoomConn=null, normalHostConnections=[], normalRoomId='';
-    const game=new NormalChessGame(); window.NormalChess={game,NormalChessGame,render,startNormalGame,chooseNormalAiMove,serializeNormalGame,normalStatePacket,applyNormalRemoteState,hostNormalRoom,joinNormalRoom,broadcastNormalState,sendNormalMoveRequest,connectNormalHostConn,joinPrivateRoom,attemptMove,canControlNormalColor,normalMyColor,normalOnlineReady};
+    let normalStarted=false; // host pressed Start: boards visible, moves allowed
+    let joinRejected=false; // guest was refused (e.g. game already started)
+    const game=new NormalChessGame(); window.NormalChess={game,NormalChessGame,render,startNormalGame,chooseNormalAiMove,serializeNormalGame,normalStatePacket,applyNormalRemoteState,hostNormalRoom,joinNormalRoom,broadcastNormalState,sendNormalMoveRequest,connectNormalHostConn,joinPrivateRoom,attemptMove,canControlNormalColor,normalMyColor,normalOnlineReady,normalHostStart,showNormalWaiting,showNormalGame,renderNormalLobby};
     let normalPromotionFrom=null, normalPromotionTo=null;
 
     function coord(r,c){ return `${'abcdefgh'[c]}${8-r}`; }
@@ -212,10 +250,11 @@
     // (local PvP / Player vs AI) normalMyColor() is null: no colour restriction.
     function normalMyColor(){ if(normalNetworkRole==='host')return 'white'; if(normalNetworkRole==='guest')return 'black'; return null; }
     function canControlNormalColor(player){ const mine=normalMyColor(); return mine?player===mine:true; }
-    // Online: moves are blocked until the opponent is connected.
+    // Online: moves are blocked until the host presses Start AND the opponent
+    // is connected. Before Start both boards stay hidden in the waiting room.
     function normalOnlineReady(){
-      if(normalNetworkRole==='host') return normalHostConnections.some(c=>c.open);
-      if(normalNetworkRole==='guest') return !!(normalRoomConn && normalRoomConn.open);
+      if(normalNetworkRole==='host') return normalStarted && normalHostConnections.some(c=>c.open);
+      if(normalNetworkRole==='guest') return normalStarted && !!(normalRoomConn && normalRoomConn.open);
       return true;
     }
     // Single move entry point for a click on a target square. Online, a client
@@ -280,14 +319,74 @@
     }
     function serializeNormalGame(){ return {board:game.board, turn:game.turn, log:game.log, captured:game.captured, lastMove:game.lastMove, gameOver:game.gameOver, checkPlayer:game.checkPlayer, lastPawnMove:game.lastPawnMove}; }
     function applyNormalRemoteState(state){ if(!state) return; game.board=state.board; game.turn=state.turn; game.log=state.log||[]; game.captured=state.captured||[]; game.lastMove=state.lastMove||null; game.gameOver=!!state.gameOver; game.checkPlayer=state.checkPlayer||null; game.lastPawnMove=state.lastPawnMove||null; game.selected=null; game.targets=[]; aiThinking=false; render(); }
-    function updateNormalOnlineStatus(text){ const status=document.getElementById('game-status'); if(status) status.textContent=text; }
+    function updateNormalOnlineStatus(text){
+      // Route the status to whichever screen is visible: the waiting room
+      // (role-specific status box) or the game screen's status line.
+      const gameScreen=document.getElementById('normal-game-screen');
+      const inGame=gameScreen&&!gameScreen.classList.contains('hidden');
+      const hostPanel=document.getElementById('normal-lobby-host-panel');
+      const guestPanel=document.getElementById('normal-lobby-guest-panel');
+      const inHost=panelVisible(hostPanel), inGuest=panelVisible(guestPanel);
+      const status=document.getElementById(inGame?'game-status':(inHost?'normal-lobby-host-status':(inGuest?'normal-lobby-guest-status':'game-status')));
+      if(status) status.textContent=text;
+    }
+    function panelVisible(el){ return el&&!el.classList.contains('hidden'); }
+    // ---- Waiting room (role=host|guest): White = host, Black = guest. The
+    // board stays hidden until the host presses Start. ----
+    function showNormalWaiting(role){
+      document.getElementById('normal-lobby-screen').classList.remove('hidden');
+      document.getElementById('normal-game-screen').classList.add('hidden');
+      const hp=document.getElementById('normal-lobby-host-panel'), gp=document.getElementById('normal-lobby-guest-panel');
+      if(role==='host'){ hp.classList.remove('hidden'); gp.classList.add('hidden'); }
+      else { gp.classList.remove('hidden'); hp.classList.add('hidden'); }
+      renderNormalLobby();
+    }
+    function showNormalGame(){
+      document.getElementById('normal-lobby-screen').classList.add('hidden');
+      document.getElementById('normal-game-screen').classList.remove('hidden');
+    }
+    function renderNormalLobby(){
+      if(normalNetworkRole==='host'){
+        document.getElementById('normal-lobby-room-code').textContent=normalRoomId||'—';
+        const guests=normalHostConnections.filter(c=>c.open).length;
+        let rows='<div class="lobby-player-row"><span>White</span><span>Host (you)</span></div>';
+        if(guests>0) rows+='<div class="lobby-player-row"><span>Black</span><span>Guest</span></div>';
+        document.getElementById('normal-lobby-host-players').innerHTML=rows;
+        document.getElementById('normal-lobby-start-btn').disabled=guests===0;
+        document.getElementById('normal-lobby-start-hint').textContent=guests>0?'1 guest connected. Ready to start!':'Waiting for a guest...';
+      } else if(normalNetworkRole==='guest'){
+        document.getElementById('normal-lobby-guest-room-code').textContent=normalRoomId||'—';
+        const connected=!!(normalRoomConn&&normalRoomConn.open);
+        let rows='<div class="lobby-player-row"><span>White</span><span>Host</span></div>';
+        if(connected) rows+='<div class="lobby-player-row"><span>Black</span><span>Guest (you)</span></div>';
+        document.getElementById('normal-lobby-guest-players').innerHTML=rows;
+        document.getElementById('normal-lobby-guest-status').textContent=connected?`Connected to room ${normalRoomId}. You are Black.`:`Connecting to room ${normalRoomId}...`;
+        document.getElementById('normal-lobby-guest-waiting').textContent=connected?'Waiting for host to start... (2 players)':'Waiting for host...';
+      }
+    }
+    // Host-only Start: needs a connected guest. Sends one {type:'start'} packet
+    // carrying the initial state; the guest shows its board from that packet.
+    function normalHostStart(){
+      if(normalNetworkRole!=='host'||normalStarted) return false;
+      if(!normalHostConnections.some(c=>c.open)) return false;
+      normalStarted=true;
+      showNormalGame();
+      const packet={type:'start',state:normalStatePacket()};
+      for(const conn of normalHostConnections.filter(c=>c.open)) conn.send(packet);
+      render();
+      return true;
+    }
     function loadNormalPeerJs(){ if(window.Peer) return Promise.resolve(); return new Promise((resolve,reject)=>{ const existing=document.querySelector('script[data-peerjs]'); if(existing){ existing.addEventListener('load',resolve,{once:true}); existing.addEventListener('error',reject,{once:true}); return; } const script=document.createElement('script'); script.src=NORMAL_PEERJS_CDN; script.dataset.peerjs='true'; script.onload=resolve; script.onerror=()=>reject(new Error('PeerJS failed to load')); document.head.appendChild(script); }); }
     function normalStatePacket(){ return JSON.parse(JSON.stringify(serializeNormalGame())); }
-    function connectNormalHostConn(conn){ normalHostConnections.push(conn); conn.normalColor='black'; conn.on('open',()=>{ conn.send({type:'state', state:normalStatePacket()}); updateNormalOnlineStatus(`Room ${normalRoomId}: Opponent connected. You are White.`); render(); }); conn.on('data',msg=>{ if(msg?.type==='move'){ const piece=game.piece(msg.fr,msg.fc); if(!piece||piece.player!==conn.normalColor||piece.player!==game.current){ if(conn.open) conn.send({type:'move-rejected', reason:'Not your colour or not your turn.'}); return; } const ok=game.move(msg.fr,msg.fc,msg.tr,msg.tc,msg.promo||null); if(ok==='promotion'){ /* Guest requested a promotion but didn't specify the piece yet. Reject and ask the guest to pick via the picker. */ if(conn.open) conn.send({type:'move-rejected', reason:'Specify a promotion piece.'}); return; } if(ok===true){ render(); broadcastNormalState(); } else if(conn.open) conn.send({type:'move-rejected', reason:'Not a legal move for the current turn.'}); } }); conn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); }); conn.on('close',()=>{ normalHostConnections=normalHostConnections.filter(c=>c!==conn); render(); updateNormalOnlineStatus('Opponent disconnected.'); }); }
+    function connectNormalHostConn(conn){
+      // A guest that joins after Start is refused, exactly like the 4-player
+      // room: the game is already live.
+      if(normalStarted){ conn.on('open',()=>{ try{ conn.send({type:'rejected', reason:'Game already started.'}); }catch(e){} setTimeout(()=>{ try{ conn.close(); }catch(e){} },100); }); return; }
+      normalHostConnections.push(conn); conn.normalColor='black'; conn.on('open',()=>{ renderNormalLobby(); }); conn.on('data',msg=>{ if(msg?.type==='move'){ if(!normalStarted){ if(conn.open) conn.send({type:'move-rejected', reason:'Game has not started yet.'}); return; } const piece=game.piece(msg.fr,msg.fc); if(!piece||piece.player!==conn.normalColor||piece.player!==game.current){ if(conn.open) conn.send({type:'move-rejected', reason:'Not your colour or not your turn.'}); return; } const ok=game.move(msg.fr,msg.fc,msg.tr,msg.tc,msg.promo||null); if(ok==='promotion'){ /* Guest requested a promotion but didn't specify the piece yet. Reject and ask the guest to pick via the picker. */ if(conn.open) conn.send({type:'move-rejected', reason:'Specify a promotion piece.'}); return; } if(ok===true){ render(); broadcastNormalState(); } else if(conn.open) conn.send({type:'move-rejected', reason:'Not a legal move for the current turn.'}); } }); conn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); }); conn.on('close',()=>{ normalHostConnections=normalHostConnections.filter(c=>c!==conn); renderNormalLobby(); render(); updateNormalOnlineStatus('Opponent disconnected.'); }); }
     function broadcastNormalState(){ if(normalNetworkRole!=='host') return; const packet={type:'state', state:normalStatePacket()}; for(const conn of normalHostConnections.filter(c=>c.open)) conn.send(packet); }
     function sendNormalMoveRequest(fr,fc,tr,tc,promo=null){ if(normalNetworkRole==='guest' && normalRoomConn?.open) normalRoomConn.send({type:'move',fr,fc,tr,tc,promo}); }
-    async function hostNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=code || new URLSearchParams(location.search).get('room') || `normalchess-${Math.random().toString(36).slice(2,8)}`; normalNetworkRole='host'; normalRoomPeer=new Peer(normalRoomId); normalRoomPeer.on('open',()=>{ render(); }); normalRoomPeer.on('connection',connectNormalHostConn); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); }); render(); }
-    async function joinNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=(code || new URLSearchParams(location.search).get('room') || '').trim(); if(!normalRoomId){ updateNormalOnlineStatus('Missing room code.'); return; } normalNetworkRole='guest'; return new Promise((resolve,reject)=>{ let settled=false; const ok=()=>{ if(!settled){settled=true; resolve();} }; const fail=(err)=>{ if(!settled){settled=true; reject(err);} }; if(normalRoomPeer){ try{ normalRoomPeer.destroy(); }catch(e){} } normalRoomPeer=new Peer(); normalRoomPeer.on('open',()=>{ normalRoomConn=normalRoomPeer.connect(normalRoomId,{reliable:true}); normalRoomConn.on('open',()=>{ updateNormalOnlineStatus(`Room ${normalRoomId}: Connected. You are Black.`); ok(); render(); }); normalRoomConn.on('data',msg=>{ if(msg?.type==='state') applyNormalRemoteState(msg.state); else if(msg?.type==='move-rejected') updateNormalOnlineStatus(`Move rejected: ${msg.reason||'not your turn.'}`); }); normalRoomConn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); fail(err); }); normalRoomConn.on('close',()=>{ normalNetworkRole='offline'; render(); updateNormalOnlineStatus('Opponent disconnected.'); }); }); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); fail(err); }); setTimeout(()=>fail(new Error('timeout')),4000); render(); }); }
+    async function hostNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=code || new URLSearchParams(location.search).get('room') || `normalchess-${Math.random().toString(36).slice(2,8)}`; normalNetworkRole='host'; normalRoomPeer=new Peer(normalRoomId); normalRoomPeer.on('open',()=>{ renderNormalLobby(); updateNormalOnlineStatus(`Room ${normalRoomId} is live. Share the code!`); }); normalRoomPeer.on('connection',connectNormalHostConn); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); }); renderNormalLobby(); }
+    async function joinNormalRoom(code){ await loadNormalPeerJs(); normalRoomId=(code || new URLSearchParams(location.search).get('room') || '').trim(); if(!normalRoomId){ updateNormalOnlineStatus('Missing room code.'); return; } normalNetworkRole='guest'; return new Promise((resolve,reject)=>{ let settled=false; const ok=()=>{ if(!settled){settled=true; resolve();} }; const fail=(err)=>{ if(!settled){settled=true; reject(err);} }; if(normalRoomPeer){ try{ normalRoomPeer.destroy(); }catch(e){} } normalRoomPeer=new Peer(); normalRoomPeer.on('open',()=>{ normalRoomConn=normalRoomPeer.connect(normalRoomId,{reliable:true}); normalRoomConn.on('open',()=>{ renderNormalLobby(); ok(); render(); }); normalRoomConn.on('data',msg=>{ if(msg?.type==='start'){ normalStarted=true; showNormalGame(); if(msg.state) applyNormalRemoteState(msg.state); else render(); } else if(msg?.type==='state') applyNormalRemoteState(msg.state); else if(msg?.type==='rejected'){ joinRejected=true; updateNormalOnlineStatus(`Error: ${msg.reason||'Cannot join this room.'}`); const w=document.getElementById('normal-lobby-guest-waiting'); if(w) w.textContent=msg.reason||'Cannot join this room.'; } else if(msg?.type==='move-rejected') updateNormalOnlineStatus(`Move rejected: ${msg.reason||'not your turn.'}`); }); normalRoomConn.on('error',err=>{ updateNormalOnlineStatus(`Connection error: ${err?.type||err?.message||err}`); fail(err); }); normalRoomConn.on('close',()=>{ normalNetworkRole='offline'; renderNormalLobby(); render(); if(!joinRejected) updateNormalOnlineStatus('Opponent disconnected.'); }); }); normalRoomPeer.on('error',err=>{ updateNormalOnlineStatus(`Room error: ${err.type||err.message}`); fail(err); }); setTimeout(()=>fail(new Error('timeout')),4000); renderNormalLobby(); }); }
     function startNormalGame(mode){
       normalMode=mode;
       aiThinking=false;
@@ -332,26 +431,28 @@
       const roomCode = (code || '').trim();
       if(!roomCode){ updateNormalOnlineStatus('Enter a room code.'); return; }
       updateNormalOnlineStatus('Connecting...');
-      
-      // Retry for 30 seconds if host isn't ready
+
+      // A guest who opens the link late (host page still loading, room not
+      // open yet) retries for up to 30 seconds before giving up.
+      const deadline=Date.now()+30000;
       let attempts = 0;
-      const maxAttempts = 15; // 15 attempts × 2 seconds = 30 seconds
-      
+
       function tryJoin(){
         attempts++;
         joinNormalRoom(roomCode).then(() => {
           // Connection succeeded
           updateNormalOnlineStatus(`Room ${roomCode}: Connected. You are Black.`);
+          renderNormalLobby();
         }).catch(err => {
-          if(attempts < maxAttempts){
-            updateNormalOnlineStatus(`Connecting to room ${roomCode}... (attempt ${attempts}/${maxAttempts})`);
+          if(Date.now()<deadline){
+            updateNormalOnlineStatus(`Connecting to room ${roomCode}... (attempt ${attempts})`);
             setTimeout(tryJoin, 2000);
           } else {
             updateNormalOnlineStatus('Could not connect after 30 seconds. The host may not be ready. Go back to the lobby and try again.');
           }
         });
       }
-      
+
       tryJoin();
     }
     bindClick('new-game-btn',()=>{
@@ -368,6 +469,13 @@
       soundEnabled=!soundEnabled;
       if(soundEnabled){ unlockAudio(); playSound('move'); }
       render();
+    });
+    bindClick('normal-lobby-start-btn',()=>{ normalHostStart(); });
+    bindClick('normal-lobby-copy-btn',()=>{
+      const url=location.href.split('?')[0]+'?room='+encodeURIComponent(normalRoomId)+'&role=guest';
+      const done=()=>{ const b=document.getElementById('normal-lobby-copy-btn'); b.textContent='Copied!'; setTimeout(()=>{ b.textContent='Copy Invite Link'; },2000); };
+      if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done).catch(()=>done());
+      else done();
     });
     document.addEventListener('keydown',e=>{
       const tag=(e.target?.tagName||'').toLowerCase();
@@ -389,11 +497,11 @@
       } else if(mode==='local'){
         startNormalGame('multi');
       } else if(room && role==='host'){
+        showNormalWaiting('host');
         startNormalGame('multi');
-        hostNormalRoom(room).then(()=>{
-          updateNormalOnlineStatus(`Room ${room}: Waiting for opponent... moves are blocked until a guest connects.`);
-        });
+        hostNormalRoom(room).catch(err=>updateNormalOnlineStatus(`Room error: ${err?.message||err}`));
       } else if(room && role==='guest'){
+        showNormalWaiting('guest');
         startNormalGame('multi');
         joinPrivateRoom(room);
       } else {

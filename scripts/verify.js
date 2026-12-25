@@ -88,12 +88,17 @@ assert(normalHtml.includes('[Normal Chess] boot ok'), 'Normal chess page should 
 // boots from URL params and carries no mode menu of its own.
 assert(!normalHtml.includes('id="normal-mode-menu"'), 'Normal chess page should not contain the old mode menu');
 assert(!normalHtml.includes('normal-player-vs-ai-btn') && !normalHtml.includes('normal-local-pvp-btn') && !normalHtml.includes('normal-quick-match-btn') && !normalHtml.includes('normal-room-btn'), 'Normal chess page should not contain old mode-menu buttons');
-assert(!normalHtml.includes('class="game-container hidden"'), 'Normal chess game screen should not start hidden (mode selection happens in the lobby)');
+assert(normalHtml.includes('id="normal-lobby-screen"') && normalHtml.includes('id="normal-lobby-host-panel"') && normalHtml.includes('id="normal-lobby-guest-panel"'), 'Normal chess page should have a host/guest waiting room');
+assert(normalHtml.includes('class="game-container hidden"'), 'Normal chess board should stay hidden until the host presses Start');
+assert(normalHtml.includes('White = host, Black = guest'), 'Waiting room should state White = host, Black = guest');
+assert(normalHtml.includes('id="normal-lobby-start-btn"') && normalHtml.includes('normalHostStart'), 'Waiting room should have a host-only Start button');
+assert(normalHtml.includes('id="normal-lobby-room-code"') && normalHtml.includes('id="normal-lobby-guest-room-code"'), 'Waiting room should display the room code on both sides');
 assert(normalHtml.includes('id="back-to-lobby-link"') && normalHtml.includes('href="./normal-lobby.html"'), 'Normal chess page should have a Back to Lobby link');
 assert(normalHtml.includes('function initFromUrl') && normalHtml.includes("params.get('mode')") && normalHtml.includes("params.get('room')") && normalHtml.includes("params.get('role')"), 'Normal chess page should boot from ?mode / ?room+?role URL params');
 assert(normalHtml.includes('Waiting for opponent') && normalHtml.includes('moves are blocked until a guest connects'), 'Host should show a waiting status with moves blocked');
-assert(normalHtml.includes('maxAttempts') && normalHtml.includes('30 seconds'), 'Guest should retry for 30 seconds before showing an error');
-assert(!normalHtml.includes('start-game-btn') && !normalHtml.includes('Start Game'), 'There should be no Start button: the connection itself starts the game');
+assert(normalHtml.includes('Date.now()+30000') && normalHtml.includes('30 seconds'), 'Guest should retry for 30 seconds before showing an error');
+assert(!normalHtml.includes('start-game-btn'), 'Normal chess page should not contain the old mode-menu start button');
+assert(normalHtml.includes('Game has not started yet'), 'Host should refuse guest moves before Start');
 assert(normalHtml.includes('normalMyColor') && normalHtml.includes('canControlNormalColor'), 'Normal chess should keep the colour ownership rules');
 assert(normalHtml.includes('normalOnlineReady'), 'Normal chess should gate moves on the connection being ready');
 assert(normalHtml.includes('startNormalGame') && normalHtml.includes('chooseNormalAiMove') && normalHtml.includes('NORMAL_AI_DELAY'), 'Normal chess single player should include an AI opponent');
