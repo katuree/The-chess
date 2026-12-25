@@ -1,0 +1,65 @@
+/* Paper theme: torn notebook scraps on a grey desk. Loaded after each page's own styles. */
+@import url('https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap');
+:root{--desk:#bebbb8;--sheet:#f5f5f3;--ink:#2b2d33;--rule:#c4c9d1;--red:#b4463c;--blue:#35589a}
+html body{background:var(--desk);color:var(--ink);font-family:'Patrick Hand','Segoe Print',cursive}
+body button,body input{font-family:inherit;font-size:1.05rem}
+body h1,body h2,body h3,body .turn-indicator{color:var(--ink);background:none;-webkit-text-fill-color:currentColor;text-shadow:none}
+body .subtitle,body .team-indicator,body p,body small,body .legend-item,body .lobby-status,body .status{color:#3d4047}
+body .top-nav a{color:var(--ink);text-decoration:underline wavy var(--blue) 1px}
+
+/* torn sheets: the ragged edge hangs below, so nothing inside gets cut off */
+body :is(.panel,.sidebar-section,.sidebar .section,.sidebar .controls,.lobby-panel,.game-card,.modal-content){
+  position:relative;background:var(--sheet);color:var(--ink);border:0;border-radius:2px 2px 0 0;box-shadow:none;
+  filter:drop-shadow(1px 3px 3px rgb(0 0 0/.22));margin-bottom:18px}
+body :is(.panel,.sidebar-section,.sidebar .section,.sidebar .controls,.lobby-panel,.game-card,.modal-content)::after{
+  content:"";position:absolute;inset:100% 0 auto 0;height:10px;width:auto;opacity:1;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='10'%3E%3Cpath fill='%23f5f5f3' d='M0 0H160V4L151 7 144 3 133 8 127 5 115 9 104 4 96 6 85 2 77 8 66 5 58 9 47 3 39 6 28 4 19 9 9 5 0 4Z'/%3E%3C/svg%3E") repeat-x}
+/* spiral binding holes */
+body :is(.sidebar-section,.sidebar .section,.lobby-panel,.panel){padding-top:30px}
+body :is(.sidebar-section,.sidebar .section,.lobby-panel,.panel)::before{
+  content:"";position:absolute;inset:8px 10px auto;height:11px;width:auto;
+  background:radial-gradient(circle at 50% 50%,#8d8a88 4px,transparent 5px) 0 0/22px 11px round}
+body .sidebar-section h3,body .sidebar .section h3{border-bottom:1.5px solid var(--red)}
+
+/* ruled paper for logs and status */
+body :is(.move-log,#move-log,.captured-list,.captured,.score-panel,.game-status,.status){
+  background:repeating-linear-gradient(transparent 0 25px,var(--rule) 25px 26px);line-height:26px;border:0;border-radius:0;color:var(--ink);box-shadow:none}
+body .move-row{background:none;color:var(--ink)}
+body .move-row span{color:var(--ink)!important;font-family:inherit}
+
+/* buttons and inputs: paper scraps */
+body :is(button.btn,.sidebar button,.lobby-panel button,.mode-card,.play,.promotion-choice,#new-game-btn,#undo-btn,#sound-btn,#fullscreen-btn){
+  background:#fff;color:var(--ink);border:1.5px solid var(--ink);border-radius:3px 9px 4px 8px/8px 4px 9px 3px;box-shadow:2px 3px 0 rgb(0 0 0/.18)}
+body :is(button,.mode-card,.play):hover:not(:disabled){transform:translate(1px,1px);box-shadow:1px 1px 0 rgb(0 0 0/.18)}
+body button:disabled{opacity:.45;box-shadow:none}
+body :is(button,input,a):focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+body input{background:transparent;color:var(--ink);border:0;border-bottom:2px solid var(--ink);border-radius:0}
+body input::placeholder{color:#6b6e75}
+
+/* board: squared notebook paper, dark squares shaded in pencil */
+body .board{background:transparent;border:0;box-shadow:none;filter:drop-shadow(1px 4px 4px rgb(0 0 0/.25))}
+body .square{border:.5px solid #8f939b;box-shadow:none}
+body .square:is(.light){background-color:var(--sheet)}
+body .square:is(.dark){background:repeating-linear-gradient(45deg,#b9bcc2 0 1.5px,#d9dadd 1.5px 5px)}
+body .square.inactive{background:transparent;border-color:transparent}
+body .square.selected{box-shadow:inset 0 0 0 3px var(--blue)}
+body .square.last{box-shadow:inset 0 0 0 3px #c79a1c}
+body .square.check{box-shadow:inset 0 0 0 4px var(--red)}
+body .piece-yellow{color:#d99a00}
+body .piece-green{color:#1f8a4c}
+body .piece-red{color:#c0392b}
+body .piece-blue{color:#2d62c4}
+body .piece-white{color:#fff;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)}
+body .piece-black{color:#1d1f24}
+body .modal{background:rgb(60 58 56/.6)}
+body .board-container:fullscreen{background:var(--desk)}
+body .game-card::before{opacity:.12}
+body h3,body .section h3,body .sidebar-section h3,body .lobby-panel h3,body .badge{color:var(--ink)!important}
+body .badge{background:none;border:1.5px solid var(--ink)}
+body #current-player-name{text-shadow:none}
+body #current-player-name.white{color:var(--ink)}
+body #current-player-name.yellow{color:#a87400}
+body .board-container{background:var(--sheet);border:0;border-radius:2px;box-shadow:2px 4px 10px rgb(0 0 0/.25)}
+body .mini-board{background:#fff;border:1px solid #8f939b;box-shadow:none}
+body .mini-board .sq:nth-child(odd){background:#f5f5f3}
+body .mini-board .sq:nth-child(even){background:#cfd1d5}
