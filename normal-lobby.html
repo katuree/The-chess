@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Normal Chess Lobby - The Chess</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    .hidden { display: none !important; }
+    body { min-height:100vh; font-family:"Segoe UI",Arial,sans-serif; color:#f5f7ff; background:radial-gradient(circle at top,#1b3159 0%,#111a31 48%,#081020 100%); display:grid; place-items:center; padding:24px; }
+    .panel { width:min(640px,100%); padding:28px; border:1px solid rgba(255,255,255,.16); border-radius:24px; background:linear-gradient(145deg,rgba(255,255,255,.13),rgba(255,255,255,.05)); box-shadow:0 24px 75px rgba(0,0,0,.42); display:grid; gap:14px; text-align:center; }
+    .top-nav { margin-bottom:4px; text-align:left; }
+    .top-nav a { color:#ffe45c; text-decoration:none; font-weight:900; }
+    h1 { font-size:clamp(1.8rem,4vw,2.8rem); background:linear-gradient(90deg,#f8fafc,#6ea0ff,#090b10); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
+    .subtitle { color:#c7d2ee; font-weight:700; margin-bottom:6px; }
+    .mode-grid { display:grid; gap:14px; }
+    .mode-card { border:0; border-radius:16px; padding:18px 20px; background:linear-gradient(135deg,#16b984,#08735f); color:#fff; cursor:pointer; text-align:center; font-size:1.2rem; font-weight:900; transition:transform .16s ease,filter .16s ease; display:grid; gap:4px; }
+    .mode-card.multi { background:linear-gradient(135deg,#376eff,#1944b8); }
+    .mode-card.room { background:linear-gradient(135deg,#7d5cff,#4729b8); }
+    .mode-card:hover { transform:translateY(-3px); filter:brightness(1.08); }
+    .mode-card small { font-size:.8rem; font-weight:700; opacity:.85; }
+    .section { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.14); border-radius:16px; padding:16px; display:grid; gap:10px; }
+    .section h3 { color:#ffe45c; text-align:left; }
+    .join-row { display:grid; grid-template-columns:1fr auto; gap:10px; }
+    input { width:100%; border:1px solid rgba(255,255,255,.22); border-radius:12px; padding:14px 16px; background:#101a33; color:#fff; font-weight:800; font-size:1rem; }
+    input::placeholder { color:#8fa0c9; font-weight:700; }
+    .status { min-height:24px; color:#ffb4b4; font-weight:800; text-align:left; }
+    @media(max-width:560px){ .join-row { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <nav class="top-nav"><a href="./index.html">← Choose Game</a></nav>
+    <h1>Normal Chess</h1>
+    <p class="subtitle">Choose how you want to play.</p>
+    <div class="mode-grid">
+      <button id="normal-single-btn" class="mode-card single" type="button">Single Player<small>You vs the computer. You play White.</small></button>
+      <button id="normal-local-btn" class="mode-card multi" type="button">Local PvP<small>Two players sharing one device.</small></button>
+      <button id="normal-host-btn" class="mode-card room" type="button">Host Room<small>Create an online room and share its code.</small></button>
+      <div class="section">
+        <h3>Join Room</h3>
+        <div class="join-row">
+          <input id="normal-join-code-input" type="text" placeholder="Enter room code" autocomplete="off" aria-label="Room code" />
+          <button id="normal-join-btn" class="mode-card multi" type="button">Join</button>
+        </div>
+        <p id="normal-lobby-status" class="status" role="status"></p>
+      </div>
+    </div>
+  </main>
+  <script>
+  (() => {
+    'use strict';
+    // The lobby only chooses a mode and navigates. The PeerJS connection is
+    // made exclusively on normal-chess.html, because navigating away from
+    // this page would close any connection started here.
+    const input = document.getElementById('normal-join-code-input');
+    const status = document.getElementById('normal-lobby-status');
+    function go(url) { location.href = url; }
+    function generateRoomCode() { return 'nc-' + Math.random().toString(36).slice(2, 8); }
+    function joinRoom() {
+      const code = input.value.trim();
+      if (!code) { status.textContent = 'Enter a room code first.'; return; }
+      status.textContent = '';
+      go('./normal-chess.html?room=' + encodeURIComponent(code) + '&role=guest');
+    }
+    document.getElementById('normal-single-btn').addEventListener('click', () => go('./normal-chess.html?mode=single'));
+    document.getElementById('normal-local-btn').addEventListener('click', () => go('./normal-chess.html?mode=local'));
+    document.getElementById('normal-host-btn').addEventListener('click', () => go('./normal-chess.html?room=' + encodeURIComponent(generateRoomCode()) + '&role=host'));
+    document.getElementById('normal-join-btn').addEventListener('click', joinRoom);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
+    console.log('[Normal Lobby] boot ok');
+  })();
+  </script>
+</body>
+</html>
