@@ -493,8 +493,10 @@
       const role = params.get('role');
 
       if(mode==='single'){
+        showNormalGame();
         startNormalGame('single');
       } else if(mode==='local'){
+        showNormalGame();
         startNormalGame('multi');
       } else if(room && role==='host'){
         showNormalWaiting('host');
