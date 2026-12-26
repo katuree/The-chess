@@ -197,7 +197,9 @@ test('paper.css paints room codes and lobby labels dark ink', () => {
     'paper.css must paint waiting-room labels dark ink via .lobby-label');
   // The class must exist on the real label markup, or the rule is dead CSS.
   const fpLabels = (fourHtml.match(/class="lobby-label"/g) || []).length;
-  assert.strictEqual(fpLabels, 3, 'four-player.html must tag Players: x2 + Preferred colour: as .lobby-label');
+  assert.strictEqual(fpLabels, 4, 'four-player.html must tag Your colour: + Players: x2 + Preferred colour: as .lobby-label');
+  assert.ok(/<div class="lobby-label"[^>]*>Your colour:<\/div>/.test(fourHtml),
+    'the Your colour: label must carry the lobby-label class');
   assert.ok(/<div class="lobby-label"[^>]*>Preferred colour:<\/div>/.test(fourHtml),
     'the Preferred colour: label must carry the lobby-label class');
   const ncLabels = (html.match(/class="lobby-label"/g) || []).length;
