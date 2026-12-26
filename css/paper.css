@@ -5,6 +5,9 @@ html body{background:var(--desk);color:var(--ink);font-family:'Patrick Hand','Se
 body button,body input{font-family:inherit;font-size:1.05rem}
 body h1,body h2,body h3,body .turn-indicator{color:var(--ink);background:none;-webkit-text-fill-color:currentColor;text-shadow:none}
 body .subtitle,body .team-indicator,body p,body small,body .legend-item,body .lobby-status,body .status{color:#3d4047}
+/* waiting room: room codes and labels read as dark ink on the paper sheet */
+body :is(#lobby-room-code,#lobby-guest-room-code,#normal-lobby-room-code,#normal-lobby-guest-room-code){color:var(--ink)!important}
+body .lobby-label{color:var(--ink)!important}
 body .top-nav a{color:var(--ink);text-decoration:underline wavy var(--blue) 1px}
 
 /* torn sheets: the ragged edge hangs below, so nothing inside gets cut off */
