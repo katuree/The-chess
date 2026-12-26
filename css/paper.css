@@ -78,3 +78,7 @@ body :is(#board[data-view="green"],#normal-board[data-view="black"]){transform:r
 body :is(#board[data-view="green"],#normal-board[data-view="black"]) .square{rotate:180deg}
 body #board[data-view="blue"]{transform:rotate(-90deg)}
 body #board[data-view="blue"] .square{rotate:90deg}
+
+/* readable board labels; no ruled lines through the status text */
+body #normal-board .square::before{color:var(--ink);opacity:.75}
+body :is(#game-status.status,#game-status.game-status){background:none}
