@@ -70,3 +70,11 @@ body .mini-board .sq:nth-child(even){background:#cfd1d5}
 body .score-panel * { filter: brightness(.65); }
 body .score-panel > * { display: flex; justify-content: space-between; }
 body #lobby-screen span[style*='color'] { filter: brightness(.65); }
+
+/* online: own colour at the bottom. The board turns and each square turns back. */
+body #board[data-view="red"]{transform:rotate(90deg)}
+body #board[data-view="red"] .square{rotate:-90deg}
+body :is(#board[data-view="green"],#normal-board[data-view="black"]){transform:rotate(180deg)}
+body :is(#board[data-view="green"],#normal-board[data-view="black"]) .square{rotate:180deg}
+body #board[data-view="blue"]{transform:rotate(-90deg)}
+body #board[data-view="blue"] .square{rotate:90deg}
