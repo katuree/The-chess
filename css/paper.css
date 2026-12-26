@@ -69,3 +69,4 @@ body .mini-board .sq:nth-child(even){background:#cfd1d5}
 
 body .score-panel * { filter: brightness(.65); }
 body .score-panel > * { display: flex; justify-content: space-between; }
+body #lobby-screen span[style*='color'] { filter: brightness(.65); }
