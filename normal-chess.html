@@ -161,7 +161,7 @@
     }
     class NormalChessGame {
       constructor(){ this.newGame(); }
-      newGame(){ this.board=Array.from({length:8},()=>Array(8).fill(null)); this.turn=0; this.undoStack=[]; this.selected=null; this.targets=[]; this.log=[]; this.captured=[]; this.lastMove=null; this.gameOver=false; this.checkPlayer=null; this.pendingPromotion=null; this.setup(); }
+      newGame(){ this.board=Array.from({length:8},()=>Array(8).fill(null)); this.turn=0; this.undoStack=[]; this.selected=null; this.targets=[]; this.log=[]; this.captured=[]; this.lastMove=null; this.gameOver=false; this.checkPlayer=null; this.pendingPromotion=null; this.lastPawnMove=null; this.setup(); }
       setup(){ const back=['rook','knight','bishop','queen','king','bishop','knight','rook']; for(let c=0;c<8;c++){ this.board[0][c]={player:'black',type:back[c],moved:false}; this.board[1][c]={player:'black',type:'pawn',moved:false}; this.board[6][c]={player:'white',type:'pawn',moved:false}; this.board[7][c]={player:'white',type:back[c],moved:false}; } this.lastPawnMove=null; this.updateCheck(); }
       get current(){ return PLAYERS[this.turn%2]; }
       inBounds(r,c){ return r>=0&&r<8&&c>=0&&c<8; }
@@ -181,50 +181,20 @@
       kingPos(player){ for(let r=0;r<8;r++) for(let c=0;c<8;c++){ const p=this.piece(r,c); if(p&&p.player===player&&p.type==='king') return [r,c]; } return null; }
       inCheck(player){ const kp=this.kingPos(player); if(!kp) return true; const enemy=player==='white'?'black':'white'; for(let r=0;r<8;r++) for(let c=0;c<8;c++){ const p=this.piece(r,c); if(p&&p.player===enemy && this.rawMoves(r,c,true).some(([tr,tc])=>tr===kp[0]&&tc===kp[1])) return true; } return false; }
       isSquareAttacked(r, c, byPlayer) { for(let rr=0;rr<8;rr++) for(let cc=0;cc<8;cc++){ const p=this.piece(rr,cc); if(p&&p.player===byPlayer && this.rawMoves(rr,cc,true).some(([tr,tc])=>tr===r&&tc===c)) return true; } return false; }
-      moves(r,c){ const p=this.piece(r,c); if(!p) return []; return this.rawMoves(r,c).filter(([tr,tc])=>{ const save=this.cloneBoard(); const moving=this.piece(r,c); this.set(tr,tc,moving); this.set(r,c,null); const safe=!this.inCheck(p.player); this.board=save; return safe; }); }
+      moves(r,c){ const p=this.piece(r,c); if(!p) return []; const ep=this.enPassantTarget(r,c); const legal=[...this.rawMoves(r,c),...(ep?[ep]:[])].filter(([tr,tc])=>{ const save=this.cloneBoard(); const moving=this.piece(r,c); this.set(tr,tc,moving); this.set(r,c,null); if(ep&&tr===ep[0]&&tc===ep[1]) this.set(r,tc,null); const safe=!this.inCheck(p.player); this.board=save; return safe; }); return [...legal,...this.castleTargets(r,c)]; }
       legalMovesFor(player){ const arr=[]; for(let r=0;r<8;r++) for(let c=0;c<8;c++){ const p=this.piece(r,c); if(p&&p.player===player) for(const to of this.moves(r,c)) arr.push({from:[r,c],to}); } return arr; }
-      move(fr,fc,tr,tc,promoChoice=null){ if(this.gameOver) return false; const p=this.piece(fr,fc); if(!p||p.player!==this.current) return false; if(!this.moves(fr,fc).some(([r,c])=>r===tr&&c===tc)) return false; const save={board:this.cloneBoard(),turn:this.turn,log:[...this.log],captured:[...this.captured],lastMove:this.lastMove,gameOver:this.gameOver,checkPlayer:this.checkPlayer,promoChoice:p.type==='pawn'&&(tr===0||tr===7)}; const cap=this.piece(tr,tc); this.undoStack=this.undoStack||[]; this.undoStack.push(save); let promoted=promoChoice; if(promoted==null){ const isPromo=p.type==='pawn'&&(tr===0||tr===7); if(isPromo) return 'promotion'; promoted=p.type; } this.set(tr,tc,{...p,moved:true,type:promoted}); this.set(fr,fc,null); if(cap) this.captured.push(cap); this.lastMove={from:[fr,fc],to:[tr,tc]}; this.log.push({player:p.player,text:`${p.type} ${coord(fr,fc)}-${coord(tr,tc)}${cap?'x':''}`,before:{...p},after:{...p,type:promoted||p.type},captured:cap}); // Track last pawn move for en passant
+      move(fr,fc,tr,tc,promoChoice=null){ if(this.gameOver) return false; const p=this.piece(fr,fc); if(!p||p.player!==this.current) return false; if(!this.moves(fr,fc).some(([r,c])=>r===tr&&c===tc)) return false; const save={board:this.cloneBoard(),turn:this.turn,log:[...this.log],captured:[...this.captured],lastMove:this.lastMove,gameOver:this.gameOver,checkPlayer:this.checkPlayer,promoChoice:p.type==='pawn'&&(tr===0||tr===7)}; const enPassant=p.type==='pawn'&&fc!==tc&&!this.piece(tr,tc); const cap=enPassant?this.piece(fr,tc):this.piece(tr,tc); save.lastPawnMove=this.lastPawnMove; this.undoStack=this.undoStack||[]; this.undoStack.push(save); let promoted=promoChoice; if(promoted==null){ const isPromo=p.type==='pawn'&&(tr===0||tr===7); if(isPromo) return 'promotion'; promoted=p.type; } this.set(tr,tc,{...p,moved:true,type:promoted}); this.set(fr,fc,null); if(enPassant) this.set(fr,tc,null); const castled=p.type==='king'&&Math.abs(tc-fc)===2; if(castled){ const from=tc>fc?7:0; this.set(tr,tc>fc?5:3,{...this.piece(tr,from),moved:true}); this.set(tr,from,null); } if(cap) this.captured.push(cap); this.lastMove={from:[fr,fc],to:[tr,tc]}; this.log.push({player:p.player,text:castled?(tc>fc?'O-O':'O-O-O'):`${p.type} ${coord(fr,fc)}-${coord(tr,tc)}${cap?'x':''}`,before:{...p},after:{...p,type:promoted||p.type},captured:cap}); // Track last pawn move for en passant
         if(p.type==='pawn'&&Math.abs(fr-tr)===2) this.lastPawnMove={type:'pawn',from:[fr,fc],to:[tr,tc]};
         else this.lastPawnMove=null;
         this.turn++; this.updateCheck(); playSound(cap?'capture':this.checkPlayer?'check':'move'); return true; }
-      undo(){ const s=this.undoStack?.pop(); if(!s) return; this.board=s.board; this.turn=s.turn; this.log=s.log; this.captured=s.captured; this.lastMove=s.lastMove; this.gameOver=s.gameOver; this.checkPlayer=s.checkPlayer; this.selected=null; this.targets=[]; }
+      undo(){ const s=this.undoStack?.pop(); if(!s) return; this.board=s.board; this.turn=s.turn; this.log=s.log; this.captured=s.captured; this.lastMove=s.lastMove; this.gameOver=s.gameOver; this.checkPlayer=s.checkPlayer; this.lastPawnMove=s.lastPawnMove; this.selected=null; this.targets=[]; }
     updateCheck(){ const opponent=this.current; this.checkPlayer=this.inCheck(opponent)?opponent:null; if(this.legalMovesFor(opponent).length===0) this.gameOver=true; }
-      // Castling support
-      canCastle(kingFromR,kingFromC,rookFromR,rookFromC){
-        const king=this.piece(kingFromR,kingFromC), rook=this.piece(rookFromR,rookFromC);
-        if(!king||!rook||king.player!==this.current||king.type!=='king'||rook.type!=='rook'||rook.player!==king.player||king.moved||rook.moved) return null;
-        const sameRow=kingFromR===rookFromR, sameCol=kingFromC===rookFromC; if(!sameRow||!sameCol) return null;
-        const dr=0, dc=Math.sign(rookFromC-kingFromC);
-        let r=kingFromR, c=kingFromC+dc;
-        while(c!==rookFromC){ if(this.piece(r,c)) return null; c+=dc; }
-        const kingToC=kingFromC+dc*2, rookToC=kingFromC+dc;
-        if(!this.inBounds(kingFromR,kingToC)||!this.inBounds(kingFromR,rookToC)) return null;
-        // King cannot castle through or into check
-        if(this.isSquareAttacked(kingFromR,kingFromC,king.player)) return null;
-        if(this.isSquareAttacked(kingFromR,rookToC,king.player)) return null;
-        if(this.isSquareAttacked(kingFromR,kingToC,king.player)) return null;
-        return {king,rook,kingTo:[kingFromR,kingToC],rookTo:[kingFromR,rookToC]};
-      }
-      candidateMoves(r,c){
-        const p=this.piece(r,c); if(!p) return [];
-        const out=this.rawMoves(r,c);
-        // Check for castling if king is unmoved
-        if(p.type==='king'&&!p.moved){
-          for(let rr=0;rr<8;rr++) for(let cc=0;cc<8;cc++){
-            const q=this.piece(rr,cc);
-            if(q&&q.player===p.player&&q.type==='rook'&&this.canCastle(r,c,rr,cc)) out.push([rr,cc]);
-          }
-        }
-        return out;
-      }
-      wouldLeaveKingInCheck(fr,fc,tr,tc){
-        const p=this.piece(fr,fc); if(!p) return true;
-        const saved=this.cloneBoard();
-        const castle=this.canCastle(fr,fc,tr,tc);
-        if(castle){ this.set(fr,fc,null); this.set(tr,tc,null); this.set(castle.kingTo[0],castle.kingTo[1],{...castle.king,moved:true}); this.set(castle.rookTo[0],castle.rookTo[1],{...castle.rook,moved:true}); }
-        else { this.set(tr,tc,{...p,moved:true}); this.set(fr,fc,null); }
-        const bad=this.inCheck(p.player); this.restoreBoard(saved); return bad;
-      }
+      // En passant: only right after an enemy pawn's two-square step beside this pawn.
+      enPassantTarget(r,c){ const p=this.piece(r,c), l=this.lastPawnMove; if(!p||p.type!=='pawn'||!l) return null; const [lr,lc]=l.to, q=this.piece(lr,lc); if(!q||q.type!=='pawn'||q.player===p.player||lr!==r||Math.abs(lc-c)!==1) return null; return [r+(p.player==='white'?-1:1),lc]; }
+      // Castling: king and rook unmoved, squares between empty, king not in, through or into check.
+      castleTargets(r,c){ const p=this.piece(r,c); if(!p||p.type!=='king'||p.moved||c!==4||r!==(p.player==='white'?7:0)||this.inCheck(p.player)) return [];
+        const enemy=p.player==='white'?'black':'white';
+        return [[7,6,5,[5,6]],[0,2,3,[1,2,3]]].filter(([rc,to,through,between])=>{ const rook=this.piece(r,rc); return rook&&rook.type==='rook'&&rook.player===p.player&&!rook.moved&&between.every(x=>!this.piece(r,x))&&!this.isSquareAttacked(r,through,enemy)&&!this.isSquareAttacked(r,to,enemy); }).map(x=>[r,x[1]]); }
     }
     let soundEnabled=true, audioCtx=null;
     let normalMode=null;
