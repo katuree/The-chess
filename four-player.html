@@ -97,7 +97,7 @@
       box-shadow: none;
     }
     .captured-piece .piece-icon { width: 88%; height: 88%; }
-    .square.eliminated-piece { opacity: 0.4; filter: grayscale(1); pointer-events: none; }
+    .square.eliminated-piece { opacity: 0.4; filter: grayscale(1); }
     .inactive { visibility: hidden; pointer-events: none; background: transparent; border-color: transparent; cursor: default; }
     .core.light { background: #35415d; }
     .core.dark { background: #202a42; }
@@ -642,10 +642,18 @@
         if(captured)this.captured.push(captured);
         if(epCaptured)this.captured.push(epCaptured);
         // King capture: capturing a king eliminates that player immediately
-        // and gives the capturer 20. If one player remains, the game ends.
+        // and gives the capturer 20 (once per player). If one player remains,
+        // the game ends.
         let kingCaptured=null;
+        let kingBonusEligible=false;
         for(const pc of [captured,epCaptured]){
-          if(pc&&pc.type==='king'){kingCaptured=pc;this.eliminated.add(pc.player);}
+          if(pc&&pc.type==='king'){
+            kingCaptured=pc;
+            // The elimination bonus is once per player: a king belonging to
+            // an already-eliminated player awards nothing.
+            if(!this.eliminated.has(pc.player))kingBonusEligible=true;
+            this.eliminated.add(pc.player);
+          }
         }
         // Snapshot the draw bookkeeping with the log entry so undo() can
         // restore it (position history + quiet-move counters), exactly like
@@ -654,7 +662,9 @@
         const quietMoveStreakBefore=this.quietMoveStreak||0;
         this.log.push({player:p.player,text:this.notation(p,fr,fc,tr,tc,captured||epCaptured,promo),from:[fr,fc],to:[tr,tc],captured:captured||epCaptured,epCaptured,epSquare,promo,before:{...p},after:{...moved},eliminatedBefore,epRightsBefore,positionHistoryBefore,quietMoveStreakBefore});
         // King capture award: the capturer gets 20, stored on this log entry.
-        if(kingCaptured)this.log[this.log.length-1].award={to:p.player,points:20};
+        // Once per player only — an already-eliminated player's king awards
+        // nothing (kingBonusEligible is false for them).
+        if(kingCaptured&&kingBonusEligible)this.log[this.log.length-1].award={to:p.player,points:20};
         this.lastMove={from:[fr,fc],to:[tr,tc]};this.advanceTurn();this.moveCount++;this.pendingPromotion=null;
         // Draws (Task 8): a capture or ANY pawn move resets the 50-move
         // streak; otherwise the streak grows by one.
